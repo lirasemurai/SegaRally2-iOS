@@ -1,0 +1,38 @@
+# Runs an "iOS build" again when no runner ever took its job, and only then
+# (never a code, permission or billing failure). The rules are kept in one
+# place for all projects: github.com/ajellia81-cmd/runner-retry-policy.
+# It runs on a free Ubuntu runner and gets no secrets of this repository.
+name: iOS runner retry
+
+on:
+  workflow_run:
+    workflows: [iOS build]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: An existing "iOS build" run to watch
+        required: true
+      source_sha:
+        description: Its full commit SHA
+        required: true
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.repository_owner == 'ajellia81-cmd' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion != 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    uses: ajellia81-cmd/runner-retry-policy/.github/workflows/retry.yml@6fdf1452ec1f40661111a933de710eb030dd0d2e
+    with:
+      run_id: ${{ format('{0}', github.event.workflow_run.id || inputs.run_id) }}
+      source_sha: ${{ github.event.workflow_run.head_sha || inputs.source_sha }}
+      job_name: ipa
+      intel_compatible: true

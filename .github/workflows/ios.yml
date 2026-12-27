@@ -32,7 +32,9 @@ jobs:
   ipa:
     # The owner's runs only (never a fork's)
     if: github.repository_owner == 'ajellia81-cmd'
-    runs-on: macos-15
+    # The free Intel host first (the app itself stays arm64: build.sh). A job no
+    # runner takes is run again by runner-retry.yml
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       PRIVATE_REPO: ${{ vars.PRIVATE_REPO || format('{0}/SegaRally2-iOS-private', github.repository_owner) }}
