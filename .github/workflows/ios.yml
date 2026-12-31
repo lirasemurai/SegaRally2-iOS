@@ -1,112 +1,34 @@
-# Builds the unsigned SegaRally2.ipa on a macOS runner.
-#
-# This repository is public: it holds the port's source only. The ROM and the
-# built IPA never touch it. The ROM is the owner's own, a release asset (tag
-# "rom", file srally2.zip) of a separate PRIVATE repository; the build reads it
-# (the code is recompiled from it) and puts the IPA in that private
-# repository's release "ipa", for the owner's own device only. The IPA carries
-# no ROM, but it does carry code recompiled from it: it is never uploaded here
-# (no artifact, no release), and its build log prints nothing of the ROM.
-#
-# Needs two settings of this repository (Settings > Secrets and variables > Actions):
-#   secret   PRIVATE_REPO_TOKEN  a fine-grained token with Contents read and
-#                                write on the private repository only
-#   variable PRIVATE_REPO        owner/name of the private repository
-#                                (default: <owner>/SegaRally2-iOS-private)
-name: iOS build
-
-on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
-  workflow_dispatch:
-
+name: Personal iOS build
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: ios-build
-  cancel-in-progress: true
-
 jobs:
   ipa:
-    # The owner's runs only (never a fork's)
-    if: github.repository_owner == 'ajellia81-cmd'
-    # The free Intel host first (the app itself stays arm64: build.sh). A job no
-    # runner takes is run again by runner-retry.yml
-    runs-on: macos-15-intel
+    if: github.repository == 'lirasemurai/SegaRally2-iOS' && github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: macos-15
     timeout-minutes: 60
     env:
-      PRIVATE_REPO: ${{ vars.PRIVATE_REPO || format('{0}/SegaRally2-iOS-private', github.repository_owner) }}
+      STORAGE: lirasemurai/SegaRally2-iOS-private
     steps:
       - uses: actions/checkout@v4
-
-      - name: Settings
-        env:
-          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::The secret PRIVATE_REPO_TOKEN is not set (see the top of this file)"
-            exit 1
-          fi
-          gh api "repos/$PRIVATE_REPO" --jq '.private' | grep -qx true || {
-            echo "::error::$PRIVATE_REPO is not a private repository this token can read"
-            exit 1
-          }
-
-      - name: Tools
-        run: |
-          brew install ninja || true
-          cmake --version
-          xcodebuild -version
-          python3 --version
-
-      - name: ROM (from the private repository; never kept here)
-        env:
-          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
-        run: |
-          mkdir -p rom
-          # srally2.zip whole, or in parts (srally2.zip.part0, part1, ...), put
-          # back together in order
-          gh release download rom --repo "$PRIVATE_REPO" --pattern 'srally2.zip*' --dir rom --clobber
-          if [ ! -f rom/srally2.zip ]; then
-            cat $(ls rom/srally2.zip.part* | sort -V) > rom/srally2.zip
-            rm -f rom/srally2.zip.part*
-          fi
-          ls -la rom
-
-      - name: Cache downloads
-        uses: actions/cache@v4
         with:
-          path: |
-            third_party/downloads
-            build/moltenvk
-          key: deps-${{ hashFiles('third_party/deps.txt', 'platform/ios/build.sh') }}
-
-      - name: Build
-        run: platform/ios/build.sh > build.log 2>&1 || { tail -60 build.log; exit 1; }
-
-      - name: Build log (the end)
-        if: always()
-        run: tail -25 build.log || true
-
-      - name: IPA to the private repository's release "ipa"
+          persist-credentials: false
+          ref: f7d72d175c209ced7bf4e54dec42fde2f3a51b56
+      - run: command -v ninja || brew install ninja
+      - name: Fetch private input
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
-          gh release view ipa --repo "$PRIVATE_REPO" >/dev/null 2>&1 || \
-            gh release create ipa --repo "$PRIVATE_REPO" --title "SegaRally2.ipa (private build)" \
-              --notes "The latest build, for the owner's own device (LiveContainer). Not for distribution."
-          # Under a name of its own (the commit's), then the older ones deleted:
-          # replacing the one asset in place (--clobber) failed for hours with
-          # GitHub's HTTP 500 on deleting it, and the build was lost with it
-          name="SegaRally2-${GITHUB_SHA::7}.ipa"
-          cp build/SegaRally2.ipa "build/$name"
-          gh release upload ipa "build/$name" --repo "$PRIVATE_REPO" --clobber
-          for old in $(gh release view ipa --repo "$PRIVATE_REPO" --json assets -q ".assets[].name" | grep -vx "$name"); do
-            gh release delete-asset ipa "$old" --repo "$PRIVATE_REPO" --yes || echo "(could not delete $old: left for later)"
-          done
-
-      - name: Clean up (ROM and build output off the runner)
-        if: always()
-        run: rm -rf rom build data
+          gh api "repos/$STORAGE" --jq .private | grep -qx true
+          gh release download rom -R "$STORAGE" -p srally2.zip -D rom
+      - name: Validate ROM and build
+        run: |
+          python3 tools/romtool.py rom/srally2.zip data >/dev/null 2>&1 || { echo "ROM validation failed"; exit 1; }
+          bash platform/ios/build.sh > "$RUNNER_TEMP/build.log" 2>&1
+          unzip -tq build/SegaRally2.ipa
+      - name: Save IPA privately
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          gh api "repos/$STORAGE" --jq .private | grep -qx true
+          gh release create "ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/SegaRally2.ipa -R "$STORAGE" -t "Unsigned IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
