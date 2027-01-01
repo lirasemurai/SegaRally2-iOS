@@ -55,19 +55,40 @@ int main() {
     for (int i=0; i<20; ++i) assert(!r.update(12.7,60,2,true));
     assert(!r.update(17,60,0,true) && !r.update(12,60,0,true));
     assert(!r.update(16,60,0,true) && r.update(16,60,0,true));
-    assert(r.level == 1);
+    assert(r.current == 92);
     for (int i=0; i<5; ++i) assert(!r.update(7,60,0,true));
-    assert(r.update(7,60,0,true) && r.level == 0);
+    assert(r.update(7,60,0,true) && r.current == 100);
     for (int i=0; i<20; ++i) r.update(16,60,0,true);
-    assert(r.scale() == .85f);
+    assert(r.current == 67);
     for (int i=0; i<40; ++i) r.update(5,60,0,true);
-    assert(r.level == 0);
+    assert(r.current == 100);
     assert(!r.update(18,60,0,false) && !r.update(19,5,0,true));
     assert(!r.update(14.5,60,2,true) && r.update(14.5,60,2,true));
-    assert(r.update(11,60,3,true) && r.scale() == .85f);
+    assert(r.update(11,60,3,true) && r.current == 67);
     assert(!r.update(5,60,3,true));
-    for (int i=0; i<15; ++i) r.update(9.4,60,2,true);
+    for (int i=0; i<30; ++i) r.update(9.4,60,2,true);
     assert(r.scale() == 1.f);
-    assert(!r.update(35,25,0,true) && r.update(35,25,0,true));
+    // Representative heavy 3D load. Step straight down without spending
+    // several seconds reallocating targets at intermediate sizes.
+    assert(r.update(28,33,1,true,7) && r.current == 67);
+    for (int i=0; i<10; ++i) assert(!r.update(9.5,60,1,false));
+    assert(r.current == 67);
+    for (int i=0; i<6; ++i) r.update(10,60,0,true,4);
+    assert(r.current == 72);
+    assert(!r.update(15.9,45,1,true,4));  // first report after a resize
+    assert(r.update(19.4,46,1,true,6.0) && r.current == 67);
+    Resolution desert(85);
+    assert(desert.update(19.4,46,1,true,6.0) && desert.current == 67);
+    Resolution light;
+    assert(light.update(18.5,48,0,true,3.0) && light.current == 85);
+    for (int selected : {50,67,75,85,100}) {
+        Resolution custom(selected);
+        for (int i=0; i<10; ++i) custom.update(32,30,1,true,6.5);
+        assert(custom.current == std::min(selected,67));
+        assert(std::abs(custom.scale() * selected - custom.current) < .001);
+        for (int i=0; i<40; ++i) custom.update(6,60,0,true,2.0);
+        assert(custom.current == selected && custom.scale() == 1.f);
+    }
+    assert(!r.update(NAN,60,1,true) && !r.update(INFINITY,60,1,true));
     puts("A15 cadence, stall recovery, heat and resolution tests passed");
 }

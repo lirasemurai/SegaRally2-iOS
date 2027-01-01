@@ -105,6 +105,15 @@ vec4 traced_dust_light(vec3 pos) {
 invariant gl_Position;
 
 void main() {
+#ifdef SR2_A15
+    // The solid depth pass used to rasterize every leaf and fence, then
+    // discard them in r3d.frag. Flags and opacity are uniform per polygon.
+    const uint cutouts = 2u | 512u | 8388608u; // ALPHA_TEST, TEX_ALPHA, DUST
+    if (vp.quality.x <= -3500.0 && ((in_flags & cutouts) != 0u || in_color.a < 1.0 / 32.0)) {
+        gl_Position = vec4(0.0, 0.0, -1.0, 1.0);
+        return;
+    }
+#endif
     vpo_sun = vp.sun;
     vpo_fog_color = vp.fog_color;
     vpo_params = vp.params;

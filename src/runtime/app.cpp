@@ -2058,9 +2058,9 @@ int main(int argc, char** argv) {
 #ifdef SR2_A15
     a15::Cadence cadence;
     a15::Gaps submission;
-    a15::Resolution quality;
+    a15::Resolution quality(ini.render_scale);
     const double panel_period = platform_refresh_period();
-    printf("[A15 FX] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
+    printf("[A15 FX V2] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
            1.0 / panel_period, ini.render_scale, g_opt.dust ? "enhanced" : "original");
 #endif
     bool refresh_paced = false;   // this loop goes round once per refresh (VSYNC, MOTION ORIGINAL or MAX FPS MONITOR, the focus)
@@ -2337,6 +2337,12 @@ int main(int argc, char** argv) {
             apply_picture_options(renderer, g_opt);
 #ifndef _WIN32
             renderer.set_supersample(float(s.render_scale) / 100.0f);
+#ifdef SR2_A15
+            if (quality.ceiling != s.render_scale) {
+                quality = a15::Resolution(s.render_scale);
+                renderer.set_thermal_scale(1.f);
+            }
+#endif
             renderer.refresh_features();   // (an effect on or off: the world shader without the others)
 #endif
             g_opt.telemetry = s.telemetry && g_opt.player != 2;   // (telemetry_frame opens or closes the socket at the next frame)
@@ -3386,20 +3392,28 @@ int main(int argc, char** argv) {
                 int th = platform_thermal_state();
 #ifdef SR2_A15
                 if (submission.count)
-                    printf("[A15 FX] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
+                    printf("[A15 FX V2] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
                            submission.count, cadence.step * 1000, submission.rms_ms(), submission.worst * 1000,
                            submission.late, int(interpolating));
                 auto panel_stats = presenter.take_display_stats();
                 if (panel_stats.samples && submission.count)
-                    printf("[A15 FX] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
+                    printf("[A15 FX V2] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
                            panel_stats.samples, panel_stats.sum / panel_stats.samples, panel_stats.rms(),
                            panel_stats.longest, panel_stats.early, panel_stats.late,
                            panel_stats.invalid, panel_stats.breaks);
                 submission = {};
                 const double avg_gpu = images ? gpu / images : 0.;
-                if (quality.update(avg_gpu, images, th, !g_hold && cadence.step <= a15::frame + 1e-6)) {
+                // Blank transitions can provide several misleading seconds
+                // of GPU headroom just before a more expensive stage starts.
+                const bool active = !g_hold && cadence.step <= a15::frame + 1e-6 && scene->polygons > 5000;
+                double world_ms = 0, compose_ms = 0;
+                renderer.take_a15_pass_ms(images, world_ms, compose_ms);
+                if (images)
+                    printf("[A15 FX V2] GPU n=%d scale=%d%% 3D+AO=%.2f compose=%.2f other=%.2f ms active=%d\n",
+                           images, quality.current, world_ms, compose_ms, avg_gpu - world_ms - compose_ms, int(active));
+                if (quality.update(avg_gpu, images, th, active, avg_gpu - world_ms)) {
                     renderer.set_thermal_scale(quality.scale());
-                    printf("[res] GPU %.1f ms, heat %d: the 3D at %d%% of its size\n", avg_gpu, th, int(quality.scale()*100+.5f));
+                    printf("[res] GPU %.1f ms, heat %d: 3D at %d%% of native\n", avg_gpu, th, quality.current);
                 }
 #else
                 {   // The 3D's size from the GPU's own time (iOS port): over 7.4 ms

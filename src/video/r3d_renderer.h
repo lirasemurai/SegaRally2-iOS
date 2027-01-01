@@ -355,6 +355,15 @@ private:
     double gpu_worst_ms_ = 0;
     double gpu_recent_ms_ = 0;   // the GPU's time per image since take_gpu_ms
     int gpu_recent_n_ = 0;
+#ifdef SR2_A15
+    double recent_world_ = 0, recent_compose_ = 0;
+public:
+    void take_a15_pass_ms(int images, double& world, double& compose) {
+        world = images ? recent_world_ / images : 0;
+        compose = images ? recent_compose_ / images : 0;
+        recent_world_ = recent_compose_ = 0;
+    }
+#endif
 public:
     // The GPU's time per image summed since the last call, and how many images (iOS port: on screen)
     double take_gpu_ms(int& images) {

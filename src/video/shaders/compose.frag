@@ -78,7 +78,12 @@ vec4 speed_blur(vec2 p, vec4 s) {
     for (int i = 0; i < 8; i++) {
         vec2 q = clamp(p + step_ * ((float(i) + jitter) / 8.0), vec2(0.0), vec2(1.0));
         if (off_the_dial(q) < 1.0) q = p;   // (the needle is not smeared out of it either)
+#ifdef SR2_A15
+        // Without DLAA both views use the same RGBA image and linear sampler.
+        sum += textureLod(scene3d, q, 0.0);
+#else
         sum += vec4(textureLod(scene3d, q, 0.0).rgb, textureLod(scene3d_alpha, q, 0.0).r);
+#endif
     }
     return sum / 9.0;
 }
@@ -447,7 +452,11 @@ void main() {
             for (int x = 0; x < 16; x++) {
                 vec2 q = (vec2(x, y) + 0.5) / 16.0;
                 vec4 s = texture(scene3d, q);
+#ifdef SR2_A15
+                if (s.a < 0.5) continue;
+#else
                 if (texture(scene3d_alpha, q).r < 0.5) continue;
+#endif
                 sum += log(max(dot(s.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3));
                 n += 1.0;
             }
@@ -462,7 +471,9 @@ void main() {
         vec4 s = texture(scene3d, pf);
         // With DLAA the alpha comes from its own anti-aliasing pass, steady
         // from frame to frame like the colour
+#ifndef SR2_A15
         s.a = texture(scene3d_alpha, pf).r;
+#endif
         // The dust, drawn at half resolution after the 3D pass (effects.w, iOS
         // port, r3d_renderer.cpp record_world): over the 3D image, as it was
         // blended in it

@@ -25,6 +25,7 @@
 #include "r3d.frag.h"
 #ifdef SR2_A15
 #include "wheel.frag.h"
+#include "solid_depth.frag.h"
 #endif
 #include "r3d_rt.frag.h"
 #include "r3d.vert.h"
@@ -774,6 +775,7 @@ bool R3DRenderer::create_pipelines() {
     VkShaderModule r3d_fs = rt_.ready() ? load(spv_r3d_rt_frag, sizeof(spv_r3d_rt_frag))
                                         : load(spv_r3d_frag, sizeof(spv_r3d_frag));
 #ifdef SR2_A15
+    VkShaderModule solid_fs = load(spv_solid_depth_frag, sizeof(spv_solid_depth_frag));
     VkShaderModule wheel_fs = load(spv_wheel_frag, sizeof(spv_wheel_frag));
 #endif
     VkShaderModule c_vs = load(spv_compose_vert, sizeof(spv_compose_vert));
@@ -842,7 +844,7 @@ bool R3DRenderer::create_pipelines() {
         wheel_[layer] = make_pipeline(wheel);
     }
     vkDestroyShaderModule(dev_, wheel_fs, nullptr);
-    printf("[A15 FX] wheel pipelines %s\n", wheel_[0] && wheel_[1] ? "ready" : "fallback");
+    printf("[A15 FX V2] wheel pipelines %s\n", wheel_[0] && wheel_[1] ? "ready" : "fallback");
 #endif
 #ifdef __APPLE__
     // The solid surfaces' depth first (r3d.frag, quality -3000), a hair
@@ -853,6 +855,14 @@ bool R3DRenderer::create_pipelines() {
         ez.depth_only = true;
         ez.bias = -8.0f;
         ez.slope_bias = -1.0f;
+#ifdef SR2_A15
+        // The normal iOS pass clips all non-solid faces in the vertex shader.
+        // Keep the full shader for the optional alpha-tested depth benchmark.
+        if (solid_fs && !getenv("SR2_EZBENCH")) {
+            ez.fs = solid_fs;
+            ez.fs_spec = nullptr;
+        }
+#endif
         early_z_ = make_pipeline(ez);
         // The shading after it: the depth is all there, so none is written
         // (with depth writes, a shader that can discard is tested late on
@@ -861,6 +871,9 @@ bool R3DRenderer::create_pipelines() {
         oz.depth_write = false;
         opaque_ez_ = make_pipeline(oz);
     }
+#endif
+#ifdef SR2_A15
+    if (solid_fs) vkDestroyShaderModule(dev_, solid_fs, nullptr);
 #endif
     shadow_ = make_pipeline({.vs = r3d_vs, .fs = r3d_fs, .layout = r3d_layout_, .color = VK_FORMAT_UNDEFINED,
                              .depth = true, .depth_write = true, .vertex_input = true, .fs_spec = &r3d_spec});
@@ -2597,7 +2610,7 @@ void R3DRenderer::record_world(const Frame& f) {
                             if (here >= 3) {
                                 static std::atomic_flag seen[2]{};
                                 if (!seen[here - 3].test_and_set(std::memory_order_relaxed))
-                                    printf("[A15 FX] wheel draw layer %c\n", here == 3 ? 'A' : 'B');
+                                    printf("[A15 FX V2] wheel draw layer %c\n", here == 3 ? 'A' : 'B');
                             }
                             vkCmdDraw(cmd, b - a, 1, a, 0);
                             a = b;
@@ -3270,7 +3283,14 @@ void R3DRenderer::gpu_time_report(uint32_t out_w, uint32_t out_h) {
         return;
     auto ms = [&](uint32_t from, uint32_t to) { return double(t[to] - t[from]) * timestamp_period_ * 1e-6; };
     double total = ms(GPU_START, GPU_COMPOSE);
-    if (total >= 0 && total < 1000.0) gpu_recent_ms_ += total, gpu_recent_n_++;   // (the frame rate on screen)
+    if (total >= 0 && total < 1000.0) {
+        gpu_recent_ms_ += total;
+        ++gpu_recent_n_;
+#ifdef SR2_A15
+        recent_world_ += std::min(total, ms(GPU_SHADOWS, GPU_WORLD));
+        recent_compose_ += std::min(total, ms(GPU_EXPOSURE, GPU_COMPOSE));
+#endif
+    }
     // (profiling run: each way's time, the first 20 images after a change left
     // out; a line after each round of the six)
     if (prof_frames_ > 0 && total >= 0 && total < 1000.0) {
