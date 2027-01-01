@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       a15:
-        description: A15 FX V2 (60 FPS, Metal feedback)
+        description: A15 FX V3 (60 FPS, Metal feedback)
         type: boolean
         default: false
       host:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: ${{ inputs.a15 && '4a111fa1e893694dc5066b826be245d423255871' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
+          ref: ${{ inputs.a15 && '4278fd2b6c65eec72ddccd80117fbb243746779a' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
       - name: Test A15 timing, wheel effects and audio
         if: inputs.a15
         run: |
@@ -50,10 +50,10 @@ jobs:
           unzip -tq build/SegaRally2.ipa
           if [[ "$SR2_A15" == ON ]]; then
             unzip -p build/SegaRally2.ipa Payload/SegaRally2.app/SegaRally2 > "$RUNNER_TEMP/executable"
-            LC_ALL=C grep -aFq '[A15 FX V2] Metal presentation feedback' "$RUNNER_TEMP/executable"
-            LC_ALL=C grep -aFq '[A15 FX V2] wheel pipelines' "$RUNNER_TEMP/executable"
-            LC_ALL=C grep -aFq '[A15 FX V2] GPU n=' "$RUNNER_TEMP/executable"
-            LC_ALL=C grep -aFq '[A15 FX V2] mip transition' "$RUNNER_TEMP/executable"
+            LC_ALL=C grep -aFq '[A15 FX V3] Metal presentation feedback' "$RUNNER_TEMP/executable"
+            LC_ALL=C grep -aFq '[A15 FX V3] wheel pipelines' "$RUNNER_TEMP/executable"
+            LC_ALL=C grep -aFq '[A15 FX V3] GPU n=' "$RUNNER_TEMP/executable"
+            LC_ALL=C grep -aFq '[A15 FX V3] mip transition' "$RUNNER_TEMP/executable"
           fi
       - name: Save IPA privately
         env:
@@ -61,7 +61,7 @@ jobs:
         run: |
           gh api "repos/$STORAGE" --jq .private | grep -qx true
           tag="ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" -R "$STORAGE" -t "${{ inputs.a15 && 'A15 FX V2 Metal' || 'Standard' }} IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
+          gh release create "$tag" -R "$STORAGE" -t "${{ inputs.a15 && 'A15 FX V3 Metal' || 'Standard' }} IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
           digest="sha256:$(shasum -a 256 build/SegaRally2.ipa | cut -d ' ' -f1)"
           for attempt in 1 2 3; do
             gh api "repos/$STORAGE" --jq .private | grep -qx true
