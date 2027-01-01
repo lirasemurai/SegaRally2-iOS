@@ -853,7 +853,8 @@ int main(int argc, char** argv) {
             if (FILE* f = fopen("save/ios_profile_4", "w")) fclose(f);
         }
 #ifdef SR2_A15
-        ini.render_scale = std::min(ini.render_scale, 62);
+        // V1/V2 could persist their 62% cap. All actual menu choices survive.
+        ini.render_scale = a15::launch_scale(ini.render_scale);
 #endif
         // Settings the iOS menu no longer has, kept where they belong
         ini.aa = 2;
@@ -2059,7 +2060,8 @@ int main(int argc, char** argv) {
     a15::Gaps submission;
     a15::Resolution quality;
     const double panel_period = platform_refresh_period();
-    printf("[A15 V2] panel max %.1f Hz, target 60 Hz, initial scale %d%%\n", 1.0 / panel_period, ini.render_scale);
+    printf("[A15 HQ] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
+           1.0 / panel_period, ini.render_scale, g_opt.dust ? "enhanced" : "original");
 #endif
     bool refresh_paced = false;   // this loop goes round once per refresh (VSYNC, MOTION ORIGINAL or MAX FPS MONITOR, the focus)
     bool sync_locked = false;     // SYNC TO MONITOR pacing the game by the refreshes (runtime.h)
@@ -3384,12 +3386,12 @@ int main(int argc, char** argv) {
                 int th = platform_thermal_state();
 #ifdef SR2_A15
                 if (submission.count)
-                    printf("[A15 V2] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
+                    printf("[A15 HQ] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
                            submission.count, cadence.step * 1000, submission.rms_ms(), submission.worst * 1000,
                            submission.late, int(interpolating));
                 auto panel_stats = presenter.take_display_stats();
                 if (panel_stats.samples && submission.count)
-                    printf("[A15 V2] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
+                    printf("[A15 HQ] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
                            panel_stats.samples, panel_stats.sum / panel_stats.samples, panel_stats.rms(),
                            panel_stats.longest, panel_stats.early, panel_stats.late,
                            panel_stats.invalid, panel_stats.breaks);

@@ -2089,6 +2089,18 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
                 // solid texels are drawn opaque (and occlude by depth), the
                 // others translucent (spec 7.2)
                 bool translucent = poly_alpha || a.alpha < 1.0f;
+#ifdef SR2_A15
+                // The whole trail blends, including solid texels. No depth
+                // writes from an opaque copy across the car behind the trail.
+                if (r3d_wheel_effect(start_addr, out, nverts)) {
+                    translucent = true;
+                    for (int i = 0; i < nverts; ++i) out[i].flags |= R3D_WHEEL_FX;
+                    static std::atomic_flag trail_seen{}, splash_seen{};
+                    auto& seen = tex_alpha ? trail_seen : splash_seen;
+                    if (!seen.test_and_set(std::memory_order_relaxed))
+                        printf("[A15 HQ] wheel %s geometry matched\n", tex_alpha ? "trail" : "splash");
+                }
+#endif
                 uint64_t poly_key = instance | (uint64_t(guard) << 3);
                 auto emit_to = [&](std::vector<R3DVertex>& list, std::vector<uint64_t>& keys, const R3DVertex* q,
                                    uint64_t key) {

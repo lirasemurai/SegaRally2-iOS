@@ -31,32 +31,41 @@ struct Cadence {
     bool missed(double gap) const { return gap > 1.5 * step; }
 };
 
+constexpr int launch_scale(int saved) { return saved == 62 ? 100 : saved; }
+
 struct Resolution {
-    static constexpr float scales[] = {1.f, .92f, .85f, .78f, .70f};
+    static constexpr float scales[] = {1.f, .92f, .85f};
+    static constexpr int last = sizeof(scales) / sizeof(scales[0]) - 1;
     int level = 0, over = 0, calm = 0, settle = 0;
     float scale() const { return scales[level]; }
 
-    // One sample per second. Keep headroom for composition and short spikes.
+    // One GPU average per second at 60 Hz. Keep short spikes from causing
+    // allocations. Under critical thermal pressure move straight to the floor.
     bool update(double ms, int images, int heat, bool playing) {
-        if (!playing || images < 30 || !(ms > 0)) {
+        if (!playing || images < 10 || !std::isfinite(ms) || ms <= 0) {
             over = calm = 0;
             return false;
         }
-        if (settle) { --settle; return false; }
-        const double down = heat >= 2 ? 9.0 : heat == 1 ? 12.0 : 13.0;
-        const double up = heat >= 2 ? 7.5 : heat == 1 ? 10.0 : 11.0;
-        if (ms > down) {
-            calm = 0;
-            if (level == 4 || (++over < 2 && ms < 15.5 && heat < 2)) return false;
-            ++level;
+        if (heat >= 3) {
+            over = calm = 0;
+            if (level == last) return false;
+            level = last;
         } else {
-            over = 0;
-            if (!level) return false;
-            const double ratio = scales[level - 1] / scale();
-            const double predicted = 1.6 + std::max(ms - 1.6, 0.0) * ratio * ratio;
-            calm = predicted < up ? calm + 1 : 0;
-            if (calm < 5) return false;
-            --level;
+            if (settle) { --settle; return false; }
+            const double down = heat == 2 ? 14.0 : 15.0;
+            if (ms > down) {
+                calm = 0;
+                if (level == last || ++over < 2) return false;
+                ++level;
+            } else {
+                over = 0;
+                if (!level) return false;
+                const double ratio = scales[level - 1] / scale();
+                const double predicted = 1.6 + std::max(ms - 1.6, 0.0) * ratio * ratio;
+                calm = predicted < down - 1.0 ? calm + 1 : 0;
+                if (calm < 5) return false;
+                --level;
+            }
         }
         over = calm = 0;
         settle = 1;

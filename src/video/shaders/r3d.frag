@@ -371,6 +371,13 @@ vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
     vec2 st = uv * vec2(size);
     vec4 sum;
     float max_aniso = vp.quality.y;
+    // Preserve the original alpha mask of thin wheel effects. Skip the
+    // mip chain and the unfiltered recovery path, where zero is valid.
+    if ((flags & WHEEL_FX) != 0u) {
+        vec4 mask = bilinear(base, size, st, 0, fmt);
+        if (!(mask.a > 0.0) || any(isnan(mask)) || any(isinf(mask))) return vec4(0.0);
+        return vec4(mask.rgb / mask.a, mask.a);
+    }
     if (max_aniso < 1.0) {
         sum = bilinear(base, size, st, 0, fmt);   // original look: base level only
     } else {
@@ -673,7 +680,7 @@ void main() {
         t = sample_texture(duv_dx, duv_dy);
         if ((flags & INVERT_RGB) != 0u) t.rgb = 1.0 - t.rgb;
         if ((flags & (TEX_ALPHA | ALPHA_TEST)) == 0u) t.a = 1.0;
-        if ((flags & ALPHA_TEST) != 0u && t.a < 32.0 / 255.0) discard;
+        if ((flags & (ALPHA_TEST | WHEEL_FX)) == ALPHA_TEST && t.a < 32.0 / 255.0) discard;
     }
     // (early depth: the opaque pass's own tests on alpha, then no more)
     if (vp.quality.x <= -3000.0) {
@@ -690,7 +697,17 @@ void main() {
     if ((flags & LUMINOUS) != 0u && (flags & FIXED_SHADE) != 0u) col.rgb *= 1.0 + fixed_shade + ambient;
 
     vec4 c = t * col;
-    if (c.a < 1.0 / 32.0) discard;
+    if ((flags & WHEEL_FX) != 0u) {
+        // Fade the ground edges of each fan and the perimeter of each
+        // splash quad. Overlapping sheets close to the camera otherwise
+        // obscure the chase view. Keep texture and polygon alpha together.
+        bool fan = (flags & TEX_ALPHA) != 0u;
+        vec2 edge = min(uv, 1.0 - uv);
+        float coverage = fan ? smoothstep(0.0, 0.45, uv.y)
+                             : smoothstep(0.0, 0.1, min(edge.x, edge.y));
+        c.a *= coverage * smoothstep(0.6, 3.2, -view_pos.z) * (fan ? 0.48 : 0.85);
+        if (c.a < 1.0 / 255.0) discard;
+    } else if (c.a < 1.0 / 32.0) discard;
     // Depth of the nearest see-through surface (spec 7.2); effects stay out of
     // it. Not the game's black patch under each car (its shadow: untextured,
     // self-lit): it is made of several shapes laid over each other, which

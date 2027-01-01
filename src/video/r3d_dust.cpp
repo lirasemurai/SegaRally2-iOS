@@ -870,7 +870,7 @@ void r3d_sr2_dust(R3DScene& out, const std::vector<std::vector<R3DInstance>>& in
         return;
     }
     {
-        const R3DViewport& wv = out.viewports[size_t(world)];
+        const R3DViewport& wv = out.viewports[size_t(place)];
         g_px_per_unit = std::fabs(wv.proj[5]) * wv.h * 0.5f;
     }
     std::vector<R3DVertex> add;
