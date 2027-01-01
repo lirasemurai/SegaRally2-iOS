@@ -1,4 +1,5 @@
 #include "../src/runtime/a15_pacing.h"
+#include "../src/video/a15_display_stats.h"
 #include <cassert>
 #include <cstdio>
 
@@ -33,6 +34,19 @@ int main() {
         assert(!c.missed(1./30));
         assert(c.plan(now + .045, frame, panel) == 0 && c.step == frame);
     }
+    DisplayStats panel;
+    panel.add(0);
+    panel.add(1000000000);
+    panel.add(1016666667);
+    panel.add(1016666667);
+    assert(panel.invalid == 2 && panel.samples == 1 && panel.rms() < .001);
+    auto previous = panel.take();
+    assert(previous.samples == 1 && !panel.samples);
+    panel.add(1025000000);
+    panel.add(1050000000);
+    assert(panel.early == 1 && panel.late == 1 && panel.rms() > 8);
+    panel.add(2000000000);
+    assert(panel.breaks == 1 && panel.samples == 2);
     Resolution r;
     for (double t : {10.2,10.4,10.6,10.4,10.7,10.8,10.8,11.9,13.4,10.5})
         assert(!r.update(t,60,0,true));

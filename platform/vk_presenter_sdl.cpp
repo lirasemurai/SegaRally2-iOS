@@ -414,7 +414,11 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
     std::vector<std::string> dev_names = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     // A portability implementation (MoltenVK) must have this one enabled
     if (has_extension(dev_avail, "VK_KHR_portability_subset")) dev_names.push_back("VK_KHR_portability_subset");
-    // Present ids and waits: MoltenVK has none, but take them where they are
+#ifdef SR2_A15
+    display_timing_ = has_extension(dev_avail, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+    if (display_timing_) dev_names.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
+#endif
+    // Present ids and waits are optional.
     VkPhysicalDevicePresentWaitFeaturesKHR fwait{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
     VkPhysicalDevicePresentIdFeaturesKHR fid{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
     fid.pNext = &fwait;
@@ -471,6 +475,10 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
     dci.ppEnabledExtensionNames = dev_ext.data();
     if (!check(vkCreateDevice(gpu_, &dci, nullptr, &device_), "vkCreateDevice")) return false;
     volkLoadDevice(device_);
+#ifdef SR2_A15
+    display_timing_ = display_timing_ && vkGetPastPresentationTimingGOOGLE != nullptr;
+    printf("[A15 V2] Metal presentation feedback %s\n", display_timing_ ? "enabled" : "unavailable");
+#endif
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
 
     // Pipelines compiled in earlier runs (set_pipeline_cache_file), as the
@@ -562,6 +570,10 @@ bool VkPresenter::create_swapchain() {
     ci.clipped = VK_TRUE;
     std::unique_lock<std::shared_mutex> lock(swapchain_mutex_);
     swapchain_first_id_ = present_id_ + 1;
+#ifdef SR2_A15
+    display_stats_ = {};
+    timing_id_ = 0;
+#endif
     VkSwapchainKHR old = swapchain_;
     ci.oldSwapchain = old;
     if (!check(vkCreateSwapchainKHR(device_, &ci, nullptr, &swapchain_), "vkCreateSwapchainKHR")) return false;
@@ -821,7 +833,31 @@ void VkPresenter::frame(const RecordFn& record) {
         pid.pPresentIds = &id;
         pi.pNext = &pid;
     }
+#ifdef SR2_A15
+    // Zero requested time retains the normal FIFO path. Chain the existing
+    // KHR present ID so that queue limiting still works.
+    VkPresentTimeGOOGLE stamp{};
+    VkPresentTimesInfoGOOGLE times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
+    if (display_timing_) {
+        stamp.presentID = ++timing_id_;
+        times.swapchainCount = 1;
+        times.pTimes = &stamp;
+        times.pNext = pi.pNext;
+        pi.pNext = &times;
+    }
+#endif
     r = vkQueuePresentKHR(queue_, &pi);
+#ifdef SR2_A15
+    // Drain in small batches before the 60-entry history wraps. Never wait
+    // for new samples, and keep gameplay independent of this extension.
+    if (display_timing_ && r == VK_SUCCESS && timing_id_ % 12 == 0) {
+        VkPastPresentationTimingGOOGLE history[64];
+        uint32_t n = 64;
+        VkResult feedback = vkGetPastPresentationTimingGOOGLE(device_, swapchain_, &n, history);
+        if (feedback == VK_SUCCESS || feedback == VK_INCOMPLETE)
+            for (uint32_t i = 0; i < n; ++i) display_stats_.add(history[i].actualPresentTime);
+    }
+#endif
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) resized_ = true;
     double t3 = seconds();
     timing_.gpu_wait += t1 - t0;

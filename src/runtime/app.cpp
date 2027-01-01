@@ -3387,6 +3387,12 @@ int main(int argc, char** argv) {
                     printf("[A15 V2] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
                            submission.count, cadence.step * 1000, submission.rms_ms(), submission.worst * 1000,
                            submission.late, int(interpolating));
+                auto panel_stats = presenter.take_display_stats();
+                if (panel_stats.samples && submission.count)
+                    printf("[A15 V2] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
+                           panel_stats.samples, panel_stats.sum / panel_stats.samples, panel_stats.rms(),
+                           panel_stats.longest, panel_stats.early, panel_stats.late,
+                           panel_stats.invalid, panel_stats.breaks);
                 submission = {};
                 const double avg_gpu = images ? gpu / images : 0.;
                 if (quality.update(avg_gpu, images, th, !g_hold && cadence.step <= a15::frame + 1e-6)) {

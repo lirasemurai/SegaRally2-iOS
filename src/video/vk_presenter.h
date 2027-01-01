@@ -19,6 +19,9 @@
 #endif
 #include "volk.h"
 #include "wait_picture.h"
+#ifdef SR2_A15
+#include "a15_display_stats.h"
+#endif
 
 #ifndef _WIN32
 // iOS port: an SDL window with a Metal layer (MoltenVK) instead of a Win32
@@ -150,6 +153,9 @@ public:
     // (or the timeout, in ns, runs out); false if it could not be waited for.
     // Safe to call from another thread
     bool wait_present(uint64_t id, uint64_t timeout_ns);
+#ifdef SR2_A15
+    a15::DisplayStats take_display_stats() { return display_stats_.take(); }
+#endif
     bool can_wait_present() const { return present_wait_; }
     // Keeps at most `depth` images queued for the screen: waits until the one
     // presented `depth` frames before the next is on screen, so what is drawn
@@ -230,6 +236,11 @@ private:
     std::string capture_path_;
     Timing timing_;
     LastFrame last_;
+#ifdef SR2_A15
+    bool display_timing_ = false;
+    uint32_t timing_id_ = 0;
+    a15::DisplayStats display_stats_;
+#endif
     bool present_wait_ = false;
     bool ray_query_ = false;
     bool update_after_bind_ = false;
