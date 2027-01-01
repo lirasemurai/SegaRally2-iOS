@@ -2,6 +2,10 @@ name: Personal iOS build
 on:
   workflow_dispatch:
     inputs:
+      a15:
+        description: A15 performance profile
+        type: boolean
+        default: false
       host:
         description: Standard macOS runner
         type: choice
@@ -21,6 +25,24 @@ jobs:
         with:
           persist-credentials: false
           ref: f7d72d175c209ced7bf4e54dec42fde2f3a51b56
+      - name: Apply A15 profile
+        if: inputs.a15
+        shell: python
+        run: |
+          from pathlib import Path
+          def edit(file, old, new):
+              p = Path(file)
+              s = p.read_text()
+              assert s.count(old) == 1, file
+              p.write_text(s.replace(old, new))
+          edit('src/runtime/app.cpp', '// Settings the iOS menu no longer has', '''// Limit the initial 3D load while preserving lower settings.
+                  if (ini.render_scale > 62) ini.render_scale = 62;
+                  // Settings the iOS menu no longer has''')
+          edit('src/runtime/app.cpp', 'refresh_paced = vsync && step == period;', '''if (step < 1.0 / 60.0) step = 1.0 / 60.0;
+                      refresh_paced = vsync && step == period;''')
+          edit('src/audio/audio_stream.h','kTarget = 2048;        // ~46 ms','kTarget = 2816;        // ~64 ms')
+          edit('src/audio/audio_stream.h','kRefill = 1536;', 'kRefill = 2304;')
+          edit('platform/platform_files.cpp','setenv("SR2_GPUTIME", "1", 0);','// GPU timing remains opt-in.')
       - run: command -v ninja || brew install ninja
       - name: Fetch private input
         env:
