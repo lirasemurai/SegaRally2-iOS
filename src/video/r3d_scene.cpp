@@ -2099,7 +2099,7 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
                     static std::atomic_flag trail_seen{}, splash_seen{};
                     auto& seen = tex_alpha ? trail_seen : splash_seen;
                     if (!seen.test_and_set(std::memory_order_relaxed))
-                        printf("[A15 FX V2] wheel %s geometry matched\n", tex_alpha ? "trail" : "splash");
+                        printf("[A15 FX V3] wheel %s geometry matched\n", tex_alpha ? "trail" : "splash");
                 }
 #endif
                 uint64_t poly_key = instance | (uint64_t(guard) << 3);

@@ -844,7 +844,7 @@ bool R3DRenderer::create_pipelines() {
         wheel_[layer] = make_pipeline(wheel);
     }
     vkDestroyShaderModule(dev_, wheel_fs, nullptr);
-    printf("[A15 FX V2] wheel pipelines %s\n", wheel_[0] && wheel_[1] ? "ready" : "fallback");
+    printf("[A15 FX V3] wheel pipelines %s\n", wheel_[0] && wheel_[1] ? "ready" : "fallback");
 #endif
 #ifdef __APPLE__
     // The solid surfaces' depth first (r3d.frag, quality -3000), a hair
@@ -2615,7 +2615,7 @@ void R3DRenderer::record_world(const Frame& f) {
                             if (here >= 3) {
                                 static std::atomic_flag seen[2]{};
                                 if (!seen[here - 3].test_and_set(std::memory_order_relaxed))
-                                    printf("[A15 FX V2] wheel draw layer %c\n", here == 3 ? 'A' : 'B');
+                                    printf("[A15 FX V3] wheel draw layer %c\n", here == 3 ? 'A' : 'B');
                             }
                             vkCmdDraw(cmd, b - a, 1, a, 0);
                             a = b;

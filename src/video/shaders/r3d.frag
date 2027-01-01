@@ -290,6 +290,10 @@ float traced_shadow(vec4 disc, vec2 block) {
 }
 #endif
 
+#if defined(SR2_A15) && !defined(SR2_SCALAR_RAM)
+// Only the A15 world shader. Keep the dedicated wheel pass on its own sampler path.
+#define SR2_GATHER_RAM
+#endif
 #include "r3d_bilinear.glsl"
 
 // duv_dx/duv_dy: screen-space derivatives of uv, taken in uniform control flow

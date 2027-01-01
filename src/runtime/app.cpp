@@ -2061,7 +2061,7 @@ int main(int argc, char** argv) {
     a15::Resolution quality(ini.render_scale);
     a15::MipBudget mip_budget;
     const double panel_period = platform_refresh_period();
-    printf("[A15 FX V2] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
+    printf("[A15 FX V3] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
            1.0 / panel_period, ini.render_scale, g_opt.dust ? "enhanced" : "original");
 #endif
     bool refresh_paced = false;   // this loop goes round once per refresh (VSYNC, MOTION ORIGINAL or MAX FPS MONITOR, the focus)
@@ -3395,12 +3395,12 @@ int main(int argc, char** argv) {
                 int th = platform_thermal_state();
 #ifdef SR2_A15
                 if (submission.count)
-                    printf("[A15 FX V2] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
+                    printf("[A15 FX V3] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
                            submission.count, cadence.step * 1000, submission.rms_ms(), submission.worst * 1000,
                            submission.late, int(interpolating));
                 auto panel_stats = presenter.take_display_stats();
                 if (panel_stats.samples && submission.count)
-                    printf("[A15 FX V2] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
+                    printf("[A15 FX V3] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
                            panel_stats.samples, panel_stats.sum / panel_stats.samples, panel_stats.rms(),
                            panel_stats.longest, panel_stats.early, panel_stats.late,
                            panel_stats.invalid, panel_stats.breaks);
@@ -3412,7 +3412,7 @@ int main(int argc, char** argv) {
                 double world_ms = 0, compose_ms = 0;
                 renderer.take_a15_pass_ms(images, world_ms, compose_ms);
                 if (images)
-                    printf("[A15 FX V2] GPU n=%d scale=%d%% 3D+AO=%.2f compose=%.2f other=%.2f ms active=%d\n",
+                    printf("[A15 FX V3] GPU n=%d scale=%d%% 3D+AO=%.2f compose=%.2f other=%.2f ms active=%d\n",
                            images, quality.current, world_ms, compose_ms, avg_gpu - world_ms - compose_ms, int(active));
                 const int measured_scale = quality.current;
                 if (quality.update(avg_gpu, images, th, active, avg_gpu - world_ms)) {
@@ -3423,7 +3423,7 @@ int main(int argc, char** argv) {
                 mip_budget.update(measured_scale <= 67 && quality.current <= 67, active, images, avg_gpu, world_ms);
                 if (was_narrow != mip_budget.narrow) {
                     renderer.set_narrow_mips(mip_budget.narrow);
-                    printf("[A15 FX V2] mip transition %s\n", mip_budget.narrow ? "narrow" : "normal");
+                    printf("[A15 FX V3] mip transition %s\n", mip_budget.narrow ? "narrow" : "normal");
                 }
 #else
                 {   // The 3D's size from the GPU's own time (iOS port): over 7.4 ms
