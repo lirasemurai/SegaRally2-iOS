@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       a15:
-        description: A15 V2 (60 FPS, Metal feedback)
+        description: A15 HQ (60 FPS, Metal feedback)
         type: boolean
         default: false
       host:
@@ -24,12 +24,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: ${{ inputs.a15 && 'ce0c73ba54e00c533ef87a7f3447cf7feda3be9a' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
-      - name: Test A15 timing and audio
+          ref: ${{ inputs.a15 && '32834123752794e78a00e174d3b94aaa40fe4ce0' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
+      - name: Test A15 timing, wheel effects and audio
         if: inputs.a15
         run: |
           clang++ -std=c++20 tests/a15_pacing_test.cpp -o "$RUNNER_TEMP/pacing"
           "$RUNNER_TEMP/pacing"
+          clang++ -std=c++20 tests/a15_wheel_test.cpp -o "$RUNNER_TEMP/wheel"
+          "$RUNNER_TEMP/wheel"
           clang++ -std=c++20 -DSR2_A15=1 -Isrc/audio tests/audio_stream_test.cpp src/audio/audio_stream.cpp -o "$RUNNER_TEMP/audio"
           "$RUNNER_TEMP/audio"
       - run: command -v ninja || brew install ninja
@@ -48,11 +50,11 @@ jobs:
           unzip -tq build/SegaRally2.ipa
           if [[ "$SR2_A15" == ON ]]; then
             unzip -p build/SegaRally2.ipa Payload/SegaRally2.app/SegaRally2 > "$RUNNER_TEMP/executable"
-            LC_ALL=C grep -aFq '[A15 V2] Metal presentation feedback' "$RUNNER_TEMP/executable"
+            LC_ALL=C grep -aFq '[A15 HQ] Metal presentation feedback' "$RUNNER_TEMP/executable"
           fi
       - name: Save IPA privately
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
           gh api "repos/$STORAGE" --jq .private | grep -qx true
-          gh release create "ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/SegaRally2.ipa -R "$STORAGE" -t "${{ inputs.a15 && 'A15 V2 Metal' || 'Standard' }} IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
+          gh release create "ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/SegaRally2.ipa -R "$STORAGE" -t "${{ inputs.a15 && 'A15 HQ Metal' || 'Standard' }} IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
