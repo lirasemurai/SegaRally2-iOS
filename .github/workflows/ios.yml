@@ -43,6 +43,10 @@ jobs:
           edit('src/audio/audio_stream.h','kTarget = 2048;        // ~46 ms','kTarget = 2816;        // ~64 ms')
           edit('src/audio/audio_stream.h','kRefill = 1536;', 'kRefill = 2304;')
           edit('platform/platform_files.cpp','setenv("SR2_GPUTIME", "1", 0);','// GPU timing remains opt-in.')
+          app = 'src/runtime/app.cpp'
+          edit(app, 'period = platform_refresh_period();', 'period = std::max(platform_refresh_period(), 1.0 / 60.0);')
+          edit(app, 'per > 7.4 &&', 'per > (th >= 2 ? 9.0 : 13.0) &&')
+          edit(app, 'up * up < 6.8 ?', 'up * up < (th >= 2 ? 7.5 : 11.0) ?')
       - run: command -v ninja || brew install ninja
       - name: Fetch private input
         env:
