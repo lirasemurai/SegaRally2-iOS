@@ -58,4 +58,24 @@ jobs:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
           gh api "repos/$STORAGE" --jq .private | grep -qx true
-          gh release create "ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/SegaRally2.ipa -R "$STORAGE" -t "${{ inputs.a15 && 'A15 FX Metal' || 'Standard' }} IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
+          tag="ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" -R "$STORAGE" -t "${{ inputs.a15 && 'A15 FX Metal' || 'Standard' }} IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
+          digest="sha256:$(shasum -a 256 build/SegaRally2.ipa | cut -d ' ' -f1)"
+          for attempt in 1 2 3; do
+            gh api "repos/$STORAGE" --jq .private | grep -qx true
+            name=SegaRally2.ipa
+            if [[ "$attempt" != 1 ]]; then
+              name="SegaRally2-$attempt.ipa"
+              cp build/SegaRally2.ipa "build/$name"
+            fi
+            gh release upload "$tag" "build/$name" -R "$STORAGE" || echo "Checking upload status"
+            for poll in 1 2 3; do
+              if gh api "repos/$STORAGE/releases/tags/$tag" --jq '.assets[] | select(.state == "uploaded") | .digest' | grep -Fxq "$digest"; then
+                echo "Verified private IPA"
+                exit 0
+              fi
+              sleep 5
+            done
+          done
+          echo "Private IPA upload could not be verified"
+          exit 1
