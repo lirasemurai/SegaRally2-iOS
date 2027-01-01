@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       a15:
-        description: A15 performance profile
+        description: A15 V2 (60 FPS)
         type: boolean
         default: false
       host:
@@ -21,32 +21,17 @@ jobs:
     env:
       STORAGE: lirasemurai/SegaRally2-iOS-private
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: f7d72d175c209ced7bf4e54dec42fde2f3a51b56
-      - name: Apply A15 profile
+          ref: ${{ inputs.a15 && '3238cbe6e5a39e1626cfc98b2751b1f215322a75' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
+      - name: Test A15 timing and audio
         if: inputs.a15
-        shell: python
         run: |
-          from pathlib import Path
-          def edit(file, old, new):
-              p = Path(file)
-              s = p.read_text()
-              assert s.count(old) == 1, file
-              p.write_text(s.replace(old, new))
-          edit('src/runtime/app.cpp', '// Settings the iOS menu no longer has', '''// Limit the initial 3D load while preserving lower settings.
-                  if (ini.render_scale > 62) ini.render_scale = 62;
-                  // Settings the iOS menu no longer has''')
-          edit('src/runtime/app.cpp', 'refresh_paced = vsync && step == period;', '''if (step < 1.0 / 60.0) step = 1.0 / 60.0;
-                      refresh_paced = vsync && step == period;''')
-          edit('src/audio/audio_stream.h','kTarget = 2048;        // ~46 ms','kTarget = 2816;        // ~64 ms')
-          edit('src/audio/audio_stream.h','kRefill = 1536;', 'kRefill = 2304;')
-          edit('platform/platform_files.cpp','setenv("SR2_GPUTIME", "1", 0);','// GPU timing remains opt-in.')
-          app = 'src/runtime/app.cpp'
-          edit(app, 'period = platform_refresh_period();', 'period = std::max(platform_refresh_period(), 1.0 / 60.0);')
-          edit(app, 'per > 7.4 &&', 'per > (th >= 2 ? 9.0 : 13.0) &&')
-          edit(app, 'up * up < 6.8 ?', 'up * up < (th >= 2 ? 7.5 : 11.0) ?')
+          clang++ -std=c++20 tests/a15_pacing_test.cpp -o "$RUNNER_TEMP/pacing"
+          "$RUNNER_TEMP/pacing"
+          clang++ -std=c++20 -DSR2_A15=1 -Isrc/audio tests/audio_stream_test.cpp src/audio/audio_stream.cpp -o "$RUNNER_TEMP/audio"
+          "$RUNNER_TEMP/audio"
       - run: command -v ninja || brew install ninja
       - name: Fetch private input
         env:
@@ -55,13 +40,19 @@ jobs:
           gh api "repos/$STORAGE" --jq .private | grep -qx true
           gh release download rom -R "$STORAGE" -p srally2.zip -D rom
       - name: Validate ROM and build
+        env:
+          SR2_A15: ${{ inputs.a15 && 'ON' || 'OFF' }}
         run: |
           python3 tools/romtool.py rom/srally2.zip data >/dev/null 2>&1 || { echo "ROM validation failed"; exit 1; }
           bash platform/ios/build.sh > "$RUNNER_TEMP/build.log" 2>&1
           unzip -tq build/SegaRally2.ipa
+          if [[ "$SR2_A15" == ON ]]; then
+            unzip -p build/SegaRally2.ipa Payload/SegaRally2.app/SegaRally2 > "$RUNNER_TEMP/executable"
+            LC_ALL=C grep -aFq '[A15 V2] panel' "$RUNNER_TEMP/executable"
+          fi
       - name: Save IPA privately
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
         run: |
           gh api "repos/$STORAGE" --jq .private | grep -qx true
-          gh release create "ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/SegaRally2.ipa -R "$STORAGE" -t "Unsigned IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
+          gh release create "ipa-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/SegaRally2.ipa -R "$STORAGE" -t "${{ inputs.a15 && 'A15 V2' || 'Standard' }} IPA $GITHUB_RUN_NUMBER" -n "Personal build" >/dev/null
