@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: ${{ inputs.a15 && '5a60bc83deac171bea625d984e8ff65b1b6fcdc6' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
+          ref: ${{ inputs.a15 && '4a111fa1e893694dc5066b826be245d423255871' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
       - name: Test A15 timing, wheel effects and audio
         if: inputs.a15
         run: |
@@ -53,6 +53,7 @@ jobs:
             LC_ALL=C grep -aFq '[A15 FX V2] Metal presentation feedback' "$RUNNER_TEMP/executable"
             LC_ALL=C grep -aFq '[A15 FX V2] wheel pipelines' "$RUNNER_TEMP/executable"
             LC_ALL=C grep -aFq '[A15 FX V2] GPU n=' "$RUNNER_TEMP/executable"
+            LC_ALL=C grep -aFq '[A15 FX V2] mip transition' "$RUNNER_TEMP/executable"
           fi
       - name: Save IPA privately
         env:
