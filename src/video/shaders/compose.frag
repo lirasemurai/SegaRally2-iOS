@@ -529,7 +529,8 @@ void main() {
         }
         // 2D replacement pictures of the layers below the 3D image (title and
         // tutorial screens), inside the 4:3 area
-        if (inside_43) back = replacement_pictures(back, q * vec2(SIZE_2D), true);
+        // The entire background contribution is scaled by (1 - s.a).
+        if (inside_43 && s.a < 1.0) back = replacement_pictures(back, q * vec2(SIZE_2D), true);
         vec4 front;
         float shift = pc.hud.x;
         float row = q.y * 384.0;
@@ -570,16 +571,18 @@ void main() {
         } else {
             front = side_front(q, inside_43);
         }
-        // The original's scroll fog veils the 2D layers behind the 3D image
-        vec2 ndc_view = p * 2.0 - 1.0;
-        vec3 dir_view = vec3((ndc_view.x + atm.view.z) / atm.view.x, (ndc_view.y + atm.view.w) / atm.view.y, -1.0);
-        back.rgb = scroll_fog(back.rgb, p, atm.view.x != 0.0 && atm.view.y != 0.0 ? mist_light(dir_view)
-                                                                               : vec3(1.0));
-        // The sky behind a game world gets the same exposure as the 3D image
-        // in front of it, or fully fogged scenery (the same fog colour as the
-        // fogged sky) would stand out as a slightly darker silhouette
-        if (pc.hud.y > 0.5 && atm.view.x != 0.0 && back.a > 0.0)
-            back.rgb = tone_curve(back.rgb / back.a * exposure()) * back.a;
+        if (s.a < 1.0) {
+            // The original's scroll fog veils the 2D layers behind the 3D image
+            vec2 ndc_view = p * 2.0 - 1.0;
+            vec3 dir_view = vec3((ndc_view.x + atm.view.z) / atm.view.x, (ndc_view.y + atm.view.w) / atm.view.y, -1.0);
+            back.rgb = scroll_fog(back.rgb, p, atm.view.x != 0.0 && atm.view.y != 0.0 ? mist_light(dir_view)
+                                                                                   : vec3(1.0));
+            // The sky behind a game world gets the same exposure as the 3D image
+            // in front of it, or fully fogged scenery (the same fog colour as the
+            // fogged sky) would stand out as a slightly darker silhouette
+            if (pc.hud.y > 0.5 && atm.view.x != 0.0 && back.a > 0.0)
+                back.rgb = tone_curve(back.rgb / back.a * exposure()) * back.a;
+        }
         // Glow mode (r3d_renderer.cpp, bloom): the sky's bright part where the 3D leaves it visible
         if (pc.sky.y > 0.0) {
             // A sky hidden by the scroll fog is just fog: it glows no more than
@@ -658,6 +661,6 @@ void main() {
     // Picture settings from the menu: saturation, then gamma
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = clamp(mix(vec3(luma), c, pc.effects.y), 0.0, 1.0);
-    c = pow(c, vec3(1.0 / pc.effects.z));
+    if (pc.effects.z != 1.0) c = pow(c, vec3(1.0 / pc.effects.z));
     color = vec4(c, 1.0);
 }

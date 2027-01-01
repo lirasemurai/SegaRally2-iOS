@@ -2541,6 +2541,11 @@ void R3DRenderer::record_world(const Frame& f) {
                     pc.params[3] = before;
                     pc.quality[0] = pass == 0 ? float(samples_) + alpha_seed : -float(samples_);
                     pc.quality[1] = aniso_;
+#ifdef SR2_A15
+                    // -1 is the adaptive 1x filter. Only the main solid
+                    // surfaces use it. Alpha masks keep the full crossfade.
+                    if (narrow_mips_ && aniso_ == 1.f && pass == 0) pc.quality[1] = -1.f;
+#endif
                     pc.quality[2] = float(out_w) / float(f.up_w);   // DLSS upscaling: textures as sharp as the picture shown needs
                     pc.quality[3] = interp_;
                     // Translucent surfaces that are not effects (a whole model made

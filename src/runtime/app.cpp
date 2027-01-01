@@ -2059,6 +2059,7 @@ int main(int argc, char** argv) {
     a15::Cadence cadence;
     a15::Gaps submission;
     a15::Resolution quality(ini.render_scale);
+    a15::MipBudget mip_budget;
     const double panel_period = platform_refresh_period();
     printf("[A15 FX V2] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
            1.0 / panel_period, ini.render_scale, g_opt.dust ? "enhanced" : "original");
@@ -2340,6 +2341,8 @@ int main(int argc, char** argv) {
 #ifdef SR2_A15
             if (quality.ceiling != s.render_scale) {
                 quality = a15::Resolution(s.render_scale);
+                mip_budget = {};
+                renderer.set_narrow_mips(false);
                 renderer.set_thermal_scale(1.f);
             }
 #endif
@@ -3411,9 +3414,16 @@ int main(int argc, char** argv) {
                 if (images)
                     printf("[A15 FX V2] GPU n=%d scale=%d%% 3D+AO=%.2f compose=%.2f other=%.2f ms active=%d\n",
                            images, quality.current, world_ms, compose_ms, avg_gpu - world_ms - compose_ms, int(active));
+                const int measured_scale = quality.current;
                 if (quality.update(avg_gpu, images, th, active, avg_gpu - world_ms)) {
                     renderer.set_thermal_scale(quality.scale());
                     printf("[res] GPU %.1f ms, heat %d: 3D at %d%% of native\n", avg_gpu, th, quality.current);
+                }
+                const bool was_narrow = mip_budget.narrow;
+                mip_budget.update(measured_scale <= 67 && quality.current <= 67, active, images, avg_gpu, world_ms);
+                if (was_narrow != mip_budget.narrow) {
+                    renderer.set_narrow_mips(mip_budget.narrow);
+                    printf("[A15 FX V2] mip transition %s\n", mip_budget.narrow ? "narrow" : "normal");
                 }
 #else
                 {   // The 3D's size from the GPU's own time (iOS port): over 7.4 ms

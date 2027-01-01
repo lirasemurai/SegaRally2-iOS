@@ -90,5 +90,24 @@ int main() {
         assert(custom.current == selected && custom.scale() == 1.f);
     }
     assert(!r.update(NAN,60,1,true) && !r.update(INFINITY,60,1,true));
-    puts("A15 cadence, stall recovery, heat and resolution tests passed");
+    MipBudget m;
+    for (int i=0; i<10; ++i) m.update(false,true,33,27.9,21.8);
+    assert(!m.narrow);
+    for (int i=0; i<10; ++i) m.update(true,true,33,20,7);
+    assert(!m.narrow);  // not limited by the 3D pass
+    m.update(true,true,45,19,14);
+    m.update(true,false,45,19,14);
+    m.update(true,true,45,19,14);
+    assert(!m.narrow);
+    m.update(true,true,45,19,14);
+    assert(m.narrow);
+    for (int i=0; i<3; ++i) m.update(true,true,60,12,8);
+    assert(m.narrow);
+    m.update(true,true,60,12,8);
+    assert(!m.narrow);
+    for (int i=0; i<2; ++i) m.update(true,true,45,19,14);
+    assert(m.narrow);
+    m.update(false,true,60,15,10);
+    assert(!m.narrow);
+    puts("A15 cadence, stall recovery, heat, resolution and texture tests passed");
 }

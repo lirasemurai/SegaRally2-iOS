@@ -86,6 +86,28 @@ struct Resolution {
     }
 };
 
+// A narrower crossfade between mip levels reduces texture reads only when
+// the 3D pass is still expensive after reaching the resolution floor.
+struct MipBudget {
+    bool narrow = false;
+    int over = 0, calm = 0;
+    void update(bool at_floor, bool active, int images, double total, double world) {
+        if (!at_floor) { *this = {}; return; }
+        if (!active || images < 10 || !(total > 0) || !std::isfinite(total) ||
+            !std::isfinite(world) || world < 0 || world > total) {
+            over = calm = 0;
+            return;
+        }
+        if (narrow) {
+            calm = total < 13.0 ? calm + 1 : 0;
+            if (calm >= 4) *this = {};
+        } else {
+            over = total > frame * 1000 && world > total * 0.5 ? over + 1 : 0;
+            if (over >= 2) { narrow = true; over = 0; }
+        }
+    }
+};
+
 // CPU submission intervals only. This does not measure panel scanout.
 struct Gaps {
     int count = 0, late = 0;

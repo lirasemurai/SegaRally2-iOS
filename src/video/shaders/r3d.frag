@@ -312,6 +312,10 @@ vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
     vec2 st = uv * vec2(size);
     vec4 sum;
     float max_aniso = vp.quality.y;
+#ifdef SR2_A15
+    bool narrow = max_aniso < 0.0 && (flags & (ALPHA_TEST | TEX_ALPHA)) == 0u;
+    max_aniso = abs(max_aniso);
+#endif
     // Preserve the original alpha mask of thin wheel effects. Skip the
     // mip chain and the unfiltered recovery path, where zero is valid.
     if ((flags & WHEEL_FX) != 0u) {
@@ -325,6 +329,25 @@ vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
         // Footprint of the pixel in level-0 texels: the long axis gets several
         // taps, the short one picks the mip level
         vec2 dx = duv_dx * vec2(size), dy = duv_dy * vec2(size);
+#ifdef SR2_A15
+        // At the iOS profile's 1x filtering setting we only need the footprint
+        // along the longer axis. Keep the same two mip levels and interpolation.
+        float span2 = max(dot(dx, dx), dot(dy, dy));
+        if (isnan(span2) || isinf(span2)) span2 = 1.0;
+        int max_level = 4 + min(int((tex >> 22) & 7u), int((tex >> 25) & 7u));
+        float lod = clamp(0.5 * log2(max(span2, 1.0)), 0.0, float(max_level));
+        int l0 = int(lod);
+        float weight = lod - float(l0);
+        // Keep a continuous transition at mip boundaries. Away from the
+        // transition, four texels suffice instead of eight.
+        if (narrow) {
+            weight = clamp((weight - 0.375) * 4.0, 0.0, 1.0);
+            if (weight == 1.0) { l0 = min(l0 + 1, max_level); weight = 0.0; }
+        }
+        sum = bilinear(base, size, st, l0, fmt);
+        if (weight > 0.0 && l0 < max_level)
+            sum = mix(sum, bilinear(base, size, st, l0 + 1, fmt), weight);
+#else
         float lx = length(dx), ly = length(dy);
         float pmax = max(lx, ly), pmin = max(min(lx, ly), 1e-6);
         // (no NaN or infinity past here: Apple's GPUs make a loop of none
@@ -349,6 +372,7 @@ vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
             sum += s;
         }
         sum /= taps;
+#endif
     }
     // Nothing came out (iOS port): the texel under the pixel, unfiltered
     if (!(sum.a > 0.0) || any(isnan(sum))) {
