@@ -2094,11 +2094,12 @@ void R3DSceneBuilder::model(uint32_t addr, const Mat& m, const Attribs& a) {
                 // writes from an opaque copy across the car behind the trail.
                 if (r3d_wheel_effect(start_addr, out, nverts)) {
                     translucent = true;
-                    for (int i = 0; i < nverts; ++i) out[i].flags |= R3D_WHEEL_FX;
+                    const uint32_t layer = (h[6] & (1u << 17)) ? R3D_WHEEL_B : 0u;
+                    for (int i = 0; i < nverts; ++i) out[i].flags |= R3D_WHEEL_FX | layer;
                     static std::atomic_flag trail_seen{}, splash_seen{};
                     auto& seen = tex_alpha ? trail_seen : splash_seen;
                     if (!seen.test_and_set(std::memory_order_relaxed))
-                        printf("[A15 HQ] wheel %s geometry matched\n", tex_alpha ? "trail" : "splash");
+                        printf("[A15 FX] wheel %s geometry matched\n", tex_alpha ? "trail" : "splash");
                 }
 #endif
                 uint64_t poly_key = instance | (uint64_t(guard) << 3);

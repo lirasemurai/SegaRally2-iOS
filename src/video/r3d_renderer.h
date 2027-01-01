@@ -221,8 +221,8 @@ private:
         float ease = 0;                        // > 0: colour moves this fraction towards the output
         bool depth_only = false;               // no colour writes
         bool stencil = false;                  // the depth image has a stencil (the 3D pass)
-        bool once = false;                     // blended once at each pixel: only where the stencil
-                                               // is still clear, and it is marked (the cars' patch, blob_)
+        uint32_t once_mask = 0;                // stencil bit consumed by a successful fragment
+        bool premultiplied = false;
         float bias = 0;                        // depth bias (constant factor; < 0: farther)
         float slope_bias = 0;                  // ... and its slope factor
         const VkSpecializationInfo* fs_spec = nullptr;   // the fragment shader's specialization constants
@@ -453,6 +453,7 @@ private:
     VkPipeline opaque_ = VK_NULL_HANDLE, translucent_ = VK_NULL_HANDLE, blob_ = VK_NULL_HANDLE, compose_ = VK_NULL_HANDLE;
     VkPipeline early_z_ = VK_NULL_HANDLE;   // iOS: the solid surfaces' depth first
     VkPipeline opaque_ez_ = VK_NULL_HANDLE;  // iOS: the opaque pass after it (no depth writes: tested early)
+    VkPipeline wheel_[2]{};   // original wheel effects, one pipeline per Real3D translucency layer
     VkPipeline trans_depth_ = VK_NULL_HANDLE;   // nearest translucent surface, depth only (spec 7.2)
     VkPipeline dust_half_ = VK_NULL_HANDLE;     // iOS: the dust (DUST: ENHANCED) drawn at half resolution
     Image dust_half_img_;                       // ... into this, laid over the 3D image by the composition

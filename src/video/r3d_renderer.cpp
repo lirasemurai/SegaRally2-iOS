@@ -23,6 +23,9 @@
 #include "compose.frag.h"
 #include "compose.vert.h"
 #include "r3d.frag.h"
+#ifdef SR2_A15
+#include "wheel.frag.h"
+#endif
 #include "r3d_rt.frag.h"
 #include "r3d.vert.h"
 #include "r3d_rt.vert.h"
@@ -639,13 +642,13 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     ds.depthTestEnable = d.depth;
     ds.depthWriteEnable = d.depth_write;
     ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;   // reverse Z
-    if (d.once) {   // passes where the stencil is still 0 and marks it: one blend per pixel (per sample)
+    if (d.once_mask) {   // test only this layer; a discarded or hidden fragment leaves its bit free
         ds.stencilTestEnable = VK_TRUE;
         ds.front.failOp = VK_STENCIL_OP_KEEP;
-        ds.front.passOp = VK_STENCIL_OP_INCREMENT_AND_CLAMP;
+        ds.front.passOp = VK_STENCIL_OP_INVERT;
         ds.front.depthFailOp = VK_STENCIL_OP_KEEP;
         ds.front.compareOp = VK_COMPARE_OP_EQUAL;
-        ds.front.compareMask = ds.front.writeMask = 0xFF;
+        ds.front.compareMask = ds.front.writeMask = d.once_mask;
         ds.front.reference = 0;
         ds.back = ds.front;
     }
@@ -672,7 +675,7 @@ VkPipeline R3DRenderer::make_pipeline(const PipelineDesc& d) {
     }
     if (d.blend) {
         cba.blendEnable = VK_TRUE;
-        cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        cba.srcColorBlendFactor = d.premultiplied ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
         cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
         cba.colorBlendOp = VK_BLEND_OP_ADD;
         cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
@@ -770,6 +773,9 @@ bool R3DRenderer::create_pipelines() {
     // With ray queries the 3D pass can also trace the sun shadows
     VkShaderModule r3d_fs = rt_.ready() ? load(spv_r3d_rt_frag, sizeof(spv_r3d_rt_frag))
                                         : load(spv_r3d_frag, sizeof(spv_r3d_frag));
+#ifdef SR2_A15
+    VkShaderModule wheel_fs = load(spv_wheel_frag, sizeof(spv_wheel_frag));
+#endif
     VkShaderModule c_vs = load(spv_compose_vert, sizeof(spv_compose_vert));
     VkShaderModule c_fs = load(spv_compose_frag, sizeof(spv_compose_frag));
     VkShaderModule b_fs = load(spv_bloom_frag, sizeof(spv_bloom_frag));
@@ -821,8 +827,23 @@ bool R3DRenderer::create_pipelines() {
     // farther, but where the patch lay within that hair of the road the road
     // won, the patch blended twice there and flickering black streaks crossed it)
     PipelineDesc blob = translucent;
-    blob.once = true;
+    blob.once_mask = 1;
     blob_ = make_pipeline(blob);
+#ifdef SR2_A15
+    // Approximate Real3D's two translucency layers without a full-screen
+    // resolve. The first visible fragment in draw order wins each layer.
+    // Bit 0 remains independent for the patch under the car.
+    PipelineDesc wheel = translucent;
+    wheel.fs = wheel_fs;
+    wheel.fs_spec = nullptr;
+    wheel.premultiplied = true;
+    for (unsigned layer = 0; layer < 2; ++layer) {
+        wheel.once_mask = 2u << layer;
+        wheel_[layer] = make_pipeline(wheel);
+    }
+    vkDestroyShaderModule(dev_, wheel_fs, nullptr);
+    printf("[A15 FX] wheel pipelines %s\n", wheel_[0] && wheel_[1] ? "ready" : "fallback");
+#endif
 #ifdef __APPLE__
     // The solid surfaces' depth first (r3d.frag, quality -3000), a hair
     // farther than they draw so that the opaque pass then passes the test
@@ -890,7 +911,7 @@ uint32_t R3DRenderer::feature_mask() const {
 }
 
 void R3DRenderer::destroy_pipelines() {
-    for (VkPipeline* p : {&opaque_, &translucent_, &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_,
+    for (VkPipeline* p : {&opaque_, &translucent_, &wheel_[0], &wheel_[1], &blob_, &trans_depth_, &shadow_, &compose_measure_, &compose_,
                           &bloom_, &compose_glow_, &ao_pass_, &ao_apply_, &ao_apply_glow_, &alpha_taa_, &car_probe_pass_, &early_z_, &opaque_ez_, &dust_half_})
         if (*p) vkDestroyPipeline(dev_, *p, nullptr), *p = VK_NULL_HANDLE;
 }
@@ -2546,14 +2567,18 @@ void R3DRenderer::record_world(const Frame& f) {
                                                0, sizeof(push), &push);
                         };
                         uint32_t end = std::min<uint32_t>(v.trans_first + count, uint32_t(vs.size()));
-                        if (!v.world && !prepass) {
+                        if (!v.world && !prepass && !wheel_[0] && !wheel_[1]) {
                             bind(other);
                             vkCmdDraw(cmd, count, 1, v.trans_first, 0);
                             return;
                         }
-                        // 0: left out (pre-pass), 1: as it is, 2: the cars' patch
+                        // 0: skipped, 1: ordinary, 2: shadow, 3/4: wheel layer A/B
                         auto kind = [&](uint32_t i) {
                             if (prepass && !needs_depth(i)) return 0;
+                            if (!prepass && (vs[i].flags & R3D_WHEEL_FX)) {
+                                int layer = (vs[i].flags & R3D_WHEEL_B) ? 1 : 0;
+                                if (wheel_[layer]) return 3 + layer;
+                            }
                             return v.world && is_blob(i) ? 2 : 1;
                         };
                         VkPipeline bound = VK_NULL_HANDLE;
@@ -2562,12 +2587,18 @@ void R3DRenderer::record_world(const Frame& f) {
                             uint32_t b = a + 3;
                             while (b < end && kind(b) == here) b += 3;
                             b = std::min(b, end);
-                            VkPipeline want = here == 2 ? blob : here == 1 ? other : VK_NULL_HANDLE;
+                            VkPipeline want = here >= 3 ? wheel_[here - 3] :
+                                              here == 2 ? blob : here == 1 ? other : VK_NULL_HANDLE;
                             if (want == VK_NULL_HANDLE || (here == 2 && g_sr2_debug_view.load() == 29)) {   // (debug view 29: no blobs)
                                 a = b;
                                 continue;
                             }
                             if (want != bound) bind(want), bound = want;
+                            if (here >= 3) {
+                                static std::atomic_flag seen[2]{};
+                                if (!seen[here - 3].test_and_set(std::memory_order_relaxed))
+                                    printf("[A15 FX] wheel draw layer %c\n", here == 3 ? 'A' : 'B');
+                            }
                             vkCmdDraw(cmd, b - a, 1, a, 0);
                             a = b;
                         }
@@ -3312,7 +3343,7 @@ void R3DRenderer::gpu_time_mark(VkCommandBuffer cmd, uint32_t index) {
 void R3DRenderer::shutdown() {
     if (!dev_) return;
     vkDeviceWaitIdle(dev_);
-    for (auto p : {opaque_, translucent_, blob_, trans_depth_, shadow_, compose_measure_, compose_, bloom_, compose_glow_, ao_pass_, ao_apply_, ao_apply_glow_, alpha_taa_, car_probe_pass_, early_z_, opaque_ez_, dust_half_})
+    for (auto p : {opaque_, translucent_, wheel_[0], wheel_[1], blob_, trans_depth_, shadow_, compose_measure_, compose_, bloom_, compose_glow_, ao_pass_, ao_apply_, ao_apply_glow_, alpha_taa_, car_probe_pass_, early_z_, opaque_ez_, dust_half_})
         if (p) vkDestroyPipeline(dev_, p, nullptr);
     dlaa_.shutdown();
     rt_.shutdown();

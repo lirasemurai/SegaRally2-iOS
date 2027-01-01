@@ -2060,7 +2060,7 @@ int main(int argc, char** argv) {
     a15::Gaps submission;
     a15::Resolution quality;
     const double panel_period = platform_refresh_period();
-    printf("[A15 HQ] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
+    printf("[A15 FX] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
            1.0 / panel_period, ini.render_scale, g_opt.dust ? "enhanced" : "original");
 #endif
     bool refresh_paced = false;   // this loop goes round once per refresh (VSYNC, MOTION ORIGINAL or MAX FPS MONITOR, the focus)
@@ -3386,12 +3386,12 @@ int main(int argc, char** argv) {
                 int th = platform_thermal_state();
 #ifdef SR2_A15
                 if (submission.count)
-                    printf("[A15 HQ] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
+                    printf("[A15 FX] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
                            submission.count, cadence.step * 1000, submission.rms_ms(), submission.worst * 1000,
                            submission.late, int(interpolating));
                 auto panel_stats = presenter.take_display_stats();
                 if (panel_stats.samples && submission.count)
-                    printf("[A15 HQ] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
+                    printf("[A15 FX] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
                            panel_stats.samples, panel_stats.sum / panel_stats.samples, panel_stats.rms(),
                            panel_stats.longest, panel_stats.early, panel_stats.late,
                            panel_stats.invalid, panel_stats.breaks);
