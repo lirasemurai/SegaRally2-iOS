@@ -45,7 +45,9 @@ void platform_prepare_files() {
     link_to(game + "/textures", "textures");
     link_to(game + "/third_party/fonts", "third_party/fonts");
     // The GPU's time per pass in the log, every 300 images (for tuning)
+#ifndef SR2_A15
     setenv("SR2_GPUTIME", "1", 0);
+#endif
     // The ROM: the player's own srally2.zip, copied into the rom folder here
     // with the Files app (the app carries none)
     if (stat("rom/srally2.zip", &st) == 0) {

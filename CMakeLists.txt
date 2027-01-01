@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(SegaRally2Native C CXX)
 if(APPLE)
+    option(SR2_A15 "60 Hz iOS performance profile" OFF)
+    if(SR2_A15)
+        add_compile_definitions(SR2_A15=1)
+    endif()
     enable_language(OBJCXX)   # iOS port: platform/ios_lifecycle.mm
 endif()
 

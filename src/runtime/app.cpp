@@ -68,6 +68,10 @@
 #ifndef _WIN32
 // iOS port: SDL starts the app (SDL_main), the files' folders, touch controls
 #include <SDL3/SDL_main.h>
+#ifdef SR2_A15
+#include <SDL3/SDL_timer.h>
+#include "a15_pacing.h"
+#endif
 #include "platform_files.h"
 #include "touch_controls.h"
 #include "sdl_events.h"
@@ -848,6 +852,9 @@ int main(int argc, char** argv) {
             }
             if (FILE* f = fopen("save/ios_profile_4", "w")) fclose(f);
         }
+#ifdef SR2_A15
+        ini.render_scale = std::min(ini.render_scale, 62);
+#endif
         // Settings the iOS menu no longer has, kept where they belong
         ini.aa = 2;
         ini.ray_tracing = 0;
@@ -2047,14 +2054,25 @@ int main(int argc, char** argv) {
     LoopParts parts, worst_parts;
     double parts_from = 0;   // when the previous present call returned
     int parts_skip = 0;      // turns left out: a refresh skipped on purpose (the queue made shorter)
+#ifdef SR2_A15
+    a15::Cadence cadence;
+    a15::Gaps submission;
+    a15::Resolution quality;
+    const double panel_period = platform_refresh_period();
+    printf("[A15 V2] panel max %.1f Hz, target 60 Hz, initial scale %d%%\n", 1.0 / panel_period, ini.render_scale);
+#endif
     bool refresh_paced = false;   // this loop goes round once per refresh (VSYNC, MOTION ORIGINAL or MAX FPS MONITOR, the focus)
     bool sync_locked = false;     // SYNC TO MONITOR pacing the game by the refreshes (runtime.h)
     for (;;) {
         {   // MAX FPS (with VSYNC in whole refreshes), never over the monitor's refresh rate
             // unless UNLIMITED without VSYNC (even when the driver has turned vsync off),
             // BACKGROUND FPS: 30 without the focus. Sleeps to the millisecond, then waits the rest
+#ifdef SR2_A15
+            double period = panel_period;
+#else
             static double due = 0;
             double period = std::clamp(display_clock.period, 1.0 / 500, 1.0 / 20);
+#endif
             bool vsync = frontend.settings.vsync != 0 || (!g_opt.menu && !g_opt.player);   // (ADAPTIVE too; a versus' copy without menus has player 1's options)
             double step = period;   // MONITOR, and MOTION ORIGINAL
             if (g_opt.interp && g_max_fps > 0)
@@ -2062,10 +2080,18 @@ int main(int argc, char** argv) {
             else if (g_opt.interp && g_max_fps < 0 && !vsync)
                 step = 0;   // UNLIMITED, chosen by the player
             if (g_background_fps && g_opt.menu && !g_opt.player && GetForegroundWindow() != presenter.hwnd()) step = std::max(step, 1.0 / 30);   // (a versus: the focus is either window's)
+#ifdef SR2_A15
+            const double remaining = cadence.plan(qpc_seconds(), step, period);
+            if (remaining > 0) SDL_DelayPrecise(Uint64(remaining * 1e9));
+            cadence.begin(qpc_seconds());
+            step = cadence.step;
+            display_clock.period = step;
+#endif
             refresh_paced = vsync && step == period;
             // (dynamic resolution keeps the graphics card's time within that;
             // UNLIMITED: none to keep to, always the full size)
             renderer.set_gpu_budget(float(step * 1000.0));
+#ifndef SR2_A15
             static const bool no_limit = getenv("LW_NO_LIMIT") != nullptr;   // debugging aid: without it (to compare)
             double now = qpc_seconds();
             if (!no_limit && step > 0 && due > 0 && due > now) {
@@ -2078,6 +2104,7 @@ int main(int argc, char** argv) {
             }
             now = qpc_seconds();
             due = step <= 0 ? 0 : due > 0 && now - due < step ? std::max(due + step, now + 0.25 * step) : now + step;
+#endif
         }
         double wait_from = qpc_seconds();
         {   // before the inputs are read
@@ -2891,7 +2918,14 @@ int main(int argc, char** argv) {
             std::lock_guard<std::mutex> lock(ready_mutex);
             ready_queue.clear();
         }
+#ifdef SR2_A15
+        // Sample motion on the scheduled timeline, not the physical refresh
+        // interval or the variable time taken by the menu and input work.
+        display_clock.last = qpc_seconds();
+        double display = cadence.sample(display_clock.last);
+#else
         double display = display_clock.tick();
+#endif
         std::shared_ptr<const R3DFrameState> latest;
         std::shared_ptr<Prepared> ready;                  // the newest one made ready
         std::vector<std::shared_ptr<Prepared>> waiting;   // those not taken yet, oldest first
@@ -3280,6 +3314,10 @@ int main(int argc, char** argv) {
             if (parts_skip > 0) parts_skip--;
             else if (parts_from > 0) {
                 parts.total = now - parts_from;
+#ifdef SR2_A15
+                if (!g_hold && cadence.step <= a15::frame + 1e-6)
+                    submission.record(parts.total, cadence);
+#endif
                 if (parts.total > worst_parts.total) worst_parts = parts;
             }
             parts_from = now;
@@ -3344,6 +3382,18 @@ int main(int argc, char** argv) {
                 // the frame rate afterwards, scene by scene)
                 static const char* const heat[] = {"nominal", "fair", "serious", "critical"};
                 int th = platform_thermal_state();
+#ifdef SR2_A15
+                if (submission.count)
+                    printf("[A15 V2] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
+                           submission.count, cadence.step * 1000, submission.rms_ms(), submission.worst * 1000,
+                           submission.late, int(interpolating));
+                submission = {};
+                const double avg_gpu = images ? gpu / images : 0.;
+                if (quality.update(avg_gpu, images, th, !g_hold && cadence.step <= a15::frame + 1e-6)) {
+                    renderer.set_thermal_scale(quality.scale());
+                    printf("[res] GPU %.1f ms, heat %d: the 3D at %d%% of its size\n", avg_gpu, th, int(quality.scale()*100+.5f));
+                }
+#else
                 {   // The 3D's size from the GPU's own time (iOS port): over 7.4 ms
                     // an image (the 120 Hz frame is 8.3) one step smaller, each
                     // second; back up a step once the time there would have been
@@ -3375,6 +3425,7 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
+#endif
                 printf("[fps] %llu  GPU %.1f ms  %zu polygons  frame %llu  heat %s\n", hz, images > 0 ? gpu / images : 0.0,
                        scene->polygons, (unsigned long long)(shown == ~0ull ? 0 : shown), th >= 0 && th < 4 ? heat[th] : "?");
                 fflush(stdout);

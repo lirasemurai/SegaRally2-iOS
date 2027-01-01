@@ -37,8 +37,13 @@ public:
 
     // Queue levels in input frames
     static constexpr size_t kCapacity = 1 << 16;   // ~1.5 s
+#ifdef SR2_A15
+    static constexpr size_t kTarget = 2816;        // 64 ms at 44.1 kHz
+    static constexpr size_t kRefill = 2304;
+#else
     static constexpr size_t kTarget = 2048;        // ~46 ms: what the rate control aims for
     static constexpr size_t kRefill = 1536;        // after running dry, wait for this much
+#endif
     static constexpr size_t kMaxFill = 8820;       // 200 ms: beyond this, skip back to kTarget
 
     AudioStream();
