@@ -59,6 +59,12 @@ static FrontendSettings changed() {
 }
 
 int main() {
+#ifdef __APPLE__
+    // The iOS loader normalizes options that are absent from its menu.
+    constexpr int saved_aspect = 0, saved_blur = 0, saved_prompts = 0;
+#else
+    constexpr int saved_aspect = 2, saved_blur = 3, saved_prompts = 2;
+#endif
 #ifdef SR2_A15
     {
         FrontendSettings a, b;
@@ -83,12 +89,15 @@ int main() {
     {   // every value changed, written and read back
         FrontendSettings a = changed();
         FrontendSettings b = read(a.text());
+        a.aspect = saved_aspect;
+        a.speed_blur = saved_blur;
+        a.button_prompts = saved_prompts;
         CHECK(b.text() == a.text());
         CHECK(b.display_mode == 2 && b.res_w == 2560 && b.res_h == 1440 && b.max_fps == 144 && b.vsync == 2);
         CHECK(b.aa == 4 && b.dlss_model == 2 && b.bloom == 3 && b.ray_tracing == 1 && b.object_distance == 150);
-        CHECK(b.speed_blur == 3);
-        CHECK(b.difficulty == 3 && b.aspect == 2 && b.hud_43 && b.gamma == 130 && b.telemetry_port == 5555);
-        CHECK(b.button_prompts == 2 && b.sync_monitor);
+        CHECK(b.speed_blur == saved_blur);
+        CHECK(b.difficulty == 3 && b.aspect == saved_aspect && b.hud_43 && b.gamma == 130 && b.telemetry_port == 5555);
+        CHECK(b.button_prompts == saved_prompts && b.sync_monitor);
         CHECK(b.stick_dead == 10 && b.steer_sens == 70 && b.trigger_dead == 5 && b.trigger_sens == 130);
     }
     {   // STICK AND TRIGGERS: the defaults as before the options (full lock at 63 %, a whole pedal at 75 %),
@@ -169,7 +178,7 @@ int main() {
         arcade.telemetry_port = 1234;   // not written in a section
         const std::string text = top.text() + "[arcade]\n" + arcade.text(true) + "experience = pc\ntelemetry = 0\n";
         FrontendSettings t = read(text), a = read(text, "arcade");
-        CHECK(t.experience == 1 && t.telemetry && t.telemetry_port == 5555 && t.volume == 7 && t.aspect == 2);
+        CHECK(t.experience == 1 && t.telemetry && t.telemetry_port == 5555 && t.volume == 7 && t.aspect == saved_aspect);
         CHECK(a.experience == 0 && !a.telemetry && a.telemetry_port == 20777);   // (the defaults: not read from the section)
         CHECK(a.aspect == 4 && a.aa == 2 && !a.hd_hud && a.ray_tracing == 0 && a.object_distance == 100);
     }
