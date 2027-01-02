@@ -852,10 +852,6 @@ int main(int argc, char** argv) {
             }
             if (FILE* f = fopen("save/ios_profile_4", "w")) fclose(f);
         }
-#ifdef SR2_A15
-        // V1/V2 could persist their 62% cap. All actual menu choices survive.
-        ini.render_scale = a15::launch_scale(ini.render_scale);
-#endif
         // Settings the iOS menu no longer has, kept where they belong
         ini.aa = 2;
         ini.ray_tracing = 0;
@@ -1311,7 +1307,11 @@ int main(int argc, char** argv) {
     renderer.set_fxaa(g_opt.fxaa);
     apply_picture_options(renderer, g_opt);
 #ifndef _WIN32
-    renderer.set_supersample(float(ini.render_scale) / 100.0f);   // RESOLUTION (iOS port)
+#ifdef SR2_A15
+    renderer.set_fixed_height(ini.fixed_height);
+#else
+    renderer.set_supersample(float(ini.render_scale) / 100.0f);
+#endif
     // The race HUD's corners stop at the safe area (the rounded corners and
     // the camera cut-out), not at the screen's edge
     auto hud_inset = [&] {
@@ -2058,11 +2058,10 @@ int main(int argc, char** argv) {
 #ifdef SR2_A15
     a15::Cadence cadence;
     a15::Gaps submission;
-    a15::Resolution quality(ini.render_scale);
-    a15::MipBudget mip_budget;
+    double last_gpu_ms = 0;
     const double panel_period = platform_refresh_period();
-    printf("[A15 FX V3] panel max %.1f Hz, target 60 Hz, initial scale %d%%, dust %s\n",
-           1.0 / panel_period, ini.render_scale, g_opt.dust ? "enhanced" : "original");
+    printf("[A15 FX V4] panel max %.1f Hz, target 60 Hz, fixed %dp, dust %s\n",
+           1.0 / panel_period, renderer.fixed_height(), g_opt.dust ? "enhanced" : "original");
 #endif
     bool refresh_paced = false;   // this loop goes round once per refresh (VSYNC, MOTION ORIGINAL or MAX FPS MONITOR, the focus)
     bool sync_locked = false;     // SYNC TO MONITOR pacing the game by the refreshes (runtime.h)
@@ -2120,7 +2119,11 @@ int main(int argc, char** argv) {
                 }
                 last_miss = out;
             }
-            if (queue_extra && out - last_miss > 10) {
+            bool shorten = queue_extra && out - last_miss > 10;
+#ifdef SR2_A15
+            shorten = shorten && a15::can_shorten(last_gpu_ms, cadence.step);
+#endif
+            if (shorten) {
                 queue_extra = 0;
                 out = 0;   // the next wait skips a refresh: not a miss
                 parts_skip = 2;
@@ -2337,14 +2340,10 @@ int main(int argc, char** argv) {
             g_opt.gamma = s.gamma / 100.0f;
             apply_picture_options(renderer, g_opt);
 #ifndef _WIN32
-            renderer.set_supersample(float(s.render_scale) / 100.0f);
 #ifdef SR2_A15
-            if (quality.ceiling != s.render_scale) {
-                quality = a15::Resolution(s.render_scale);
-                mip_budget = {};
-                renderer.set_narrow_mips(false);
-                renderer.set_thermal_scale(1.f);
-            }
+            renderer.set_fixed_height(s.fixed_height);
+#else
+            renderer.set_supersample(float(s.render_scale) / 100.f);
 #endif
             renderer.refresh_features();   // (an effect on or off: the world shader without the others)
 #endif
@@ -3395,36 +3394,24 @@ int main(int argc, char** argv) {
                 int th = platform_thermal_state();
 #ifdef SR2_A15
                 if (submission.count)
-                    printf("[A15 FX V3] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
+                    printf("[A15 FX V4] submit n=%d target=%.2f ms rms-error=%.2f ms max=%.2f ms late=%d smooth=%d\n",
                            submission.count, cadence.step * 1000, submission.rms_ms(), submission.worst * 1000,
                            submission.late, int(interpolating));
                 auto panel_stats = presenter.take_display_stats();
                 if (panel_stats.samples && submission.count)
-                    printf("[A15 FX V3] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
+                    printf("[A15 FX V4] Metal n=%d mean=%.2f ms rms-error=%.2f ms max=%.2f ms short=%d long=%d invalid=%d breaks=%d\n",
                            panel_stats.samples, panel_stats.sum / panel_stats.samples, panel_stats.rms(),
                            panel_stats.longest, panel_stats.early, panel_stats.late,
                            panel_stats.invalid, panel_stats.breaks);
                 submission = {};
                 const double avg_gpu = images ? gpu / images : 0.;
-                // Blank transitions can provide several misleading seconds
-                // of GPU headroom just before a more expensive stage starts.
+                last_gpu_ms = avg_gpu;
                 const bool active = !g_hold && cadence.step <= a15::frame + 1e-6 && scene->polygons > 5000;
                 double world_ms = 0, compose_ms = 0;
                 renderer.take_a15_pass_ms(images, world_ms, compose_ms);
                 if (images)
-                    printf("[A15 FX V3] GPU n=%d scale=%d%% 3D+AO=%.2f compose=%.2f other=%.2f ms active=%d\n",
-                           images, quality.current, world_ms, compose_ms, avg_gpu - world_ms - compose_ms, int(active));
-                const int measured_scale = quality.current;
-                if (quality.update(avg_gpu, images, th, active, avg_gpu - world_ms)) {
-                    renderer.set_thermal_scale(quality.scale());
-                    printf("[res] GPU %.1f ms, heat %d: 3D at %d%% of native\n", avg_gpu, th, quality.current);
-                }
-                const bool was_narrow = mip_budget.narrow;
-                mip_budget.update(measured_scale <= 67 && quality.current <= 67, active, images, avg_gpu, world_ms);
-                if (was_narrow != mip_budget.narrow) {
-                    renderer.set_narrow_mips(mip_budget.narrow);
-                    printf("[A15 FX V3] mip transition %s\n", mip_budget.narrow ? "narrow" : "normal");
-                }
+                    printf("[A15 FX V4] GPU n=%d fixed=%dp 3D+AO=%.2f compose=%.2f other=%.2f ms active=%d\n",
+                           images, renderer.fixed_height(), world_ms, compose_ms, avg_gpu - world_ms - compose_ms, int(active));
 #else
                 {   // The 3D's size from the GPU's own time (iOS port): over 7.4 ms
                     // an image (the 120 Hz frame is 8.3) one step smaller, each

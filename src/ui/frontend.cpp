@@ -352,9 +352,13 @@ std::vector<Frontend::Item> Frontend::items() const {
         if (mode == 0 && settings.res_w > 0 && (std::abs(client_w - settings.res_w) > 2 || std::abs(client_h - settings.res_h) > 2))
             res_hints[0] = L"The size of the window's picture: shown at " + size_text(client_w, client_h) +
                            L", the same shape, to fit on the desktop.  Enter: the list";
+#ifdef SR2_A15
+        std::wstring scale_hint = L"Fixed 3D resolution. 720p is faster. 1080p gives more detail. Changes apply immediately.";
+#else
         std::wstring scale_hint = L"The 3D drawn at this share of the picture's size: above 100% sharper and slower, below faster and softer";
         scale_hint += settings.render_scale != scale_at_launch ? L".  Applies after a restart (offered when you leave the settings)"
                                                                : L".  Applies after a restart";
+#endif
         static const wchar_t* const ASPECTS[5] = {L"AUTO", L"32:9", L"21:9", L"16:9", L"4:3"};
         auto aspect_hint = [](int a) -> std::wstring {
             return a == 0   ? L"Fills the window, up to 32:9"
@@ -380,7 +384,11 @@ std::vector<Frontend::Item> Frontend::items() const {
                 {OPT_DISPLAY, L"MODE", MODES[mode],
                  std::wstring(MODE_HINTS[mode]) + (pad_prompts ? L"" : L" (F11 or Alt+Enter: window / full screen)")},
                 {OPT_RESOLUTION, L"RESOLUTION", res, res_hints[mode], mode != 1 && !resolutions.empty()},
+#ifdef SR2_A15
+                {OPT_SCALE, L"3D RESOLUTION", std::to_wstring(settings.fixed_height) + L"p", scale_hint},
+#else
                 {OPT_SCALE, L"RENDER SCALE", std::to_wstring(settings.render_scale) + L"%", scale_hint},
+#endif
                 {OPT_VSYNC, L"VSYNC", settings.vsync == 2 ? L"ADAPTIVE" : settings.vsync ? L"ON" : L"OFF",
                  settings.vsync == 2 ? L"In step with the refreshes while the game keeps up with them; when a picture is late it goes out at once (less stutter, it may tear then)"
                  : settings.vsync    ? L"Pictures in step with the monitor's refreshes: no tearing"
@@ -679,6 +687,9 @@ void Frontend::activate(const Item& it, int dir) {
         break;
     }
     case OPT_SCALE: {
+#ifdef SR2_A15
+        if (dir != 0) settings.fixed_height = settings.fixed_height == 1080 ? 720 : 1080;
+#else
 #ifdef __APPLE__
         // iOS port: up to the screen's own resolution, applied at once (app.cpp: no restart on a phone)
         static const int STEPS[] = {50, 67, 75, 85, 100};
@@ -691,6 +702,7 @@ void Frontend::activate(const Item& it, int dir) {
         settings.render_scale = STEPS[(i + dir + n) % n];
 #ifdef __APPLE__
         scale_at_launch = settings.render_scale;
+#endif
 #endif
         push(Action::SettingsChanged);
         break;
@@ -1393,7 +1405,11 @@ bool Frontend::first_value(Id id) {
     case OPT_DISPLAY: s.display_mode = 0; s.fullscreen = false; break;
     case OPT_ASPECT: s.aspect = 0; break;
     case OPT_HUD_AREA: s.hud_43 = false; break;
+#ifdef SR2_A15
+    case OPT_SCALE: s.fixed_height = 720; break;
+#else
     case OPT_SCALE: s.render_scale = 50; break;
+#endif
     case OPT_MOTION: s.smooth = true; break;
     case OPT_VSYNC: s.vsync = 1; break;   // ON, ADAPTIVE, OFF
     case OPT_MAXFPS: s.max_fps = 0; break;

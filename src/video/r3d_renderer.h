@@ -357,9 +357,10 @@ private:
     int gpu_recent_n_ = 0;
 #ifdef SR2_A15
     double recent_world_ = 0, recent_compose_ = 0;
-    bool narrow_mips_ = false;
+    int fixed_height_ = 1080;
 public:
-    void set_narrow_mips(bool enable) { narrow_mips_ = enable; }
+    void set_fixed_height(int h) { fixed_height_ = h == 720 ? 720 : 1080; }
+    int fixed_height() const { return fixed_height_; }
     void take_a15_pass_ms(int images, double& world, double& compose) {
         world = images ? recent_world_ / images : 0;
         compose = images ? recent_compose_ / images : 0;

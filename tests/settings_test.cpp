@@ -59,6 +59,21 @@ static FrontendSettings changed() {
 }
 
 int main() {
+#ifdef SR2_A15
+    {
+        FrontendSettings a, b;
+        write("render_scale = 67\n");
+        a.load(FILE_NAME);
+        CHECK(a.fixed_height == 1080);
+        a.fixed_height = 720;
+        write(a.text());
+        b.load(FILE_NAME);
+        CHECK(b.fixed_height == 720);
+        write("fixed_height = 900\n");
+        b.load(FILE_NAME);
+        CHECK(b.fixed_height == 1080);
+    }
+#endif
     {   // the defaults, written and read back
         FrontendSettings a;
         FrontendSettings b = read(a.text());

@@ -1,4 +1,7 @@
 #include "r3d_renderer.h"
+#ifdef SR2_A15
+#include "a15_fixed.h"
+#endif
 #include <atomic>
 #include "image_io.h"
 #include <windows.h>
@@ -844,7 +847,7 @@ bool R3DRenderer::create_pipelines() {
         wheel_[layer] = make_pipeline(wheel);
     }
     vkDestroyShaderModule(dev_, wheel_fs, nullptr);
-    printf("[A15 FX V3] wheel pipelines %s\n", wheel_[0] && wheel_[1] ? "ready" : "fallback");
+    printf("[A15 FX V4] wheel pipelines %s\n", wheel_[0] && wheel_[1] ? "ready" : "fallback");
 #endif
 #ifdef __APPLE__
     // The solid surfaces' depth first (r3d.frag, quality -3000), a hair
@@ -1146,6 +1149,11 @@ void R3DRenderer::set_layers(const uint32_t* back, const uint32_t* front) {
     uint8_t* dst = static_cast<uint8_t*>(layer_staging_.mapped);
     memcpy(dst, back, BACK_W * SCREEN_H * 4);
     memcpy(dst + BACK_W * SCREEN_H * 4, front, SCREEN_W * SCREEN_H * 4);
+#ifdef SR2_A15
+    // set_text_cells has just populated the matching staging data.
+    static_assert(SCREEN_W == 496 && SCREEN_H == 384 && TextHD::CELL_TEXELS == 4);
+    a15::mark_empty(front, reinterpret_cast<uint32_t*>(dst + (BACK_W + SCREEN_W) * SCREEN_H * 4));
+#endif
     layers_dirty_ = true;
     // Whether the foreground's outermost columns are each one colour (within
     // 6%): compose repeats them beside the 4:3 picture only then (iOS port)
@@ -2541,11 +2549,6 @@ void R3DRenderer::record_world(const Frame& f) {
                     pc.params[3] = before;
                     pc.quality[0] = pass == 0 ? float(samples_) + alpha_seed : -float(samples_);
                     pc.quality[1] = aniso_;
-#ifdef SR2_A15
-                    // -1 is the adaptive 1x filter. Only the main solid
-                    // surfaces use it. Alpha masks keep the full crossfade.
-                    if (narrow_mips_ && aniso_ == 1.f && pass == 0) pc.quality[1] = -1.f;
-#endif
                     pc.quality[2] = float(out_w) / float(f.up_w);   // DLSS upscaling: textures as sharp as the picture shown needs
                     pc.quality[3] = interp_;
                     // Translucent surfaces that are not effects (a whole model made
@@ -2615,7 +2618,7 @@ void R3DRenderer::record_world(const Frame& f) {
                             if (here >= 3) {
                                 static std::atomic_flag seen[2]{};
                                 if (!seen[here - 3].test_and_set(std::memory_order_relaxed))
-                                    printf("[A15 FX V3] wheel draw layer %c\n", here == 3 ? 'A' : 'B');
+                                    printf("[A15 FX V4] wheel draw layer %c\n", here == 3 ? 'A' : 'B');
                             }
                             vkCmdDraw(cmd, b - a, 1, a, 0);
                             a = b;
@@ -3124,20 +3127,30 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     f.cmd = cmd;
     f.extent = extent;
     f.lay = compute_layout(float(extent.width), float(extent.height), max_aspect_, px_aspect_);
+#ifdef SR2_A15
+    f.up_h = f.full_h = f.out_h = uint32_t(fixed_height_);
+    f.up_w = f.full_w = f.out_w = a15::width(f.lay.view_w * f.lay.px_aspect / SCREEN_H, fixed_height_);
+#else
     // (iOS port: thermal_scale_, the 3D's share from the GPU's own time, app.cpp)
     const float ss = supersample_ * thermal_scale_;
     f.up_w = std::max(1u, uint32_t(f.lay.view_w * f.lay.scale * f.lay.px_aspect * ss));
     f.up_h = std::max(1u, uint32_t(SCREEN_H * f.lay.scale * ss));
     f.full_w = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_w) / upscale_ + 0.5f)) : f.up_w;
     f.full_h = upscale_ > 1.0f ? std::max(1u, uint32_t(float(f.up_h) / upscale_ + 0.5f)) : f.up_h;
+#endif
     {   // (once per size: the 3D's own resolution, RENDER SCALE / --scale)
         static uint32_t logged_w = 0, logged_h = 0;
         if (f.full_w != logged_w || f.full_h != logged_h) {
             logged_w = f.full_w, logged_h = f.full_h;
+#ifdef SR2_A15
+            printf("[video] 3D drawn at %ux%u (fixed)\n", f.full_w, f.full_h);
+#else
             printf("[video] 3D drawn at %ux%u (scale %.2f)\n", f.full_w, f.full_h, supersample_);
+#endif
         }
     }
     ensure_targets(f.full_w, f.full_h, f.up_w, f.up_h);
+#ifndef SR2_A15
     // Dynamic resolution: this image drawn in the top left part of the
     // targets. (The height from the width's share: the same shape, for the
     // passes that take one share for both)
@@ -3159,6 +3172,7 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
     else dyn_scale_ = std::clamp(dyn_scale_, dyn_min_, 1.0f);
     f.out_w = std::clamp(uint32_t(float(f.full_w) * dyn_scale_ + 0.5f), min_w, f.full_w);
     f.out_h = std::clamp(uint32_t(float(f.full_h) * float(f.out_w) / float(f.full_w) + 0.5f), min_h, f.full_h);
+#endif
     // Always timed: out/slow.log notes the slowest image of a slow second
     // (worst_gpu_frame); SR2_GPUTIME also prints the averages
     if (!gpu_times_) {
@@ -3244,8 +3258,12 @@ void R3DRenderer::record(VkCommandBuffer cmd, VkImageView target, VkExtent2D ext
 // Dynamic resolution: with DLSS's own library (not through dlss_bridge.dll)
 // and a refresh to keep to. SR2_NO_DYNRES: debugging aid, always the full size
 bool R3DRenderer::dynamic_resolution() const {
+#ifdef SR2_A15
+    return false;
+#else
     static const bool off = getenv("SR2_NO_DYNRES") != nullptr;
     return !off && gpu_budget_ms_ > 0.0f && dlaa_.dynamic_resolution() && motion_pass_;
+#endif
 }
 
 // The share of the 3D drawn next, from the time the graphics card took for

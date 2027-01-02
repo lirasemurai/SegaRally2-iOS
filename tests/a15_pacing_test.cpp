@@ -2,6 +2,8 @@
 #include "../src/video/a15_display_stats.h"
 #include <cassert>
 #include <cstdio>
+#include "../src/video/a15_fixed.h"
+#include <vector>
 
 int main() {
     using namespace a15;
@@ -47,67 +49,34 @@ int main() {
     assert(panel.early == 1 && panel.late == 1 && panel.rms() > 8);
     panel.add(2000000000);
     assert(panel.breaks == 1 && panel.samples == 2);
-    static_assert(launch_scale(62) == 100);
-    for (int saved : {50, 67, 75, 85, 100}) assert(launch_scale(saved) == saved);
-    Resolution r;
-    for (double t : {10.2,10.4,10.6,10.4,10.7,10.8,10.8,11.9,13.4,10.5})
-        assert(!r.update(t,60,0,true));
-    for (int i=0; i<20; ++i) assert(!r.update(12.7,60,2,true));
-    assert(!r.update(17,60,0,true) && !r.update(12,60,0,true));
-    assert(!r.update(16,60,0,true) && r.update(16,60,0,true));
-    assert(r.current == 92);
-    for (int i=0; i<5; ++i) assert(!r.update(7,60,0,true));
-    assert(r.update(7,60,0,true) && r.current == 100);
-    for (int i=0; i<20; ++i) r.update(16,60,0,true);
-    assert(r.current == 67);
-    for (int i=0; i<40; ++i) r.update(5,60,0,true);
-    assert(r.current == 100);
-    assert(!r.update(18,60,0,false) && !r.update(19,5,0,true));
-    assert(!r.update(14.5,60,2,true) && r.update(14.5,60,2,true));
-    assert(r.update(11,60,3,true) && r.current == 67);
-    assert(!r.update(5,60,3,true));
-    for (int i=0; i<30; ++i) r.update(9.4,60,2,true);
-    assert(r.scale() == 1.f);
-    // Representative heavy 3D load. Step straight down without spending
-    // several seconds reallocating targets at intermediate sizes.
-    assert(r.update(28,33,1,true,7) && r.current == 67);
-    for (int i=0; i<10; ++i) assert(!r.update(9.5,60,1,false));
-    assert(r.current == 67);
-    for (int i=0; i<6; ++i) r.update(10,60,0,true,4);
-    assert(r.current == 72);
-    assert(!r.update(15.9,45,1,true,4));  // first report after a resize
-    assert(r.update(19.4,46,1,true,6.0) && r.current == 67);
-    Resolution desert(85);
-    assert(desert.update(19.4,46,1,true,6.0) && desert.current == 67);
-    Resolution light;
-    assert(light.update(18.5,48,0,true,3.0) && light.current == 85);
-    for (int selected : {50,67,75,85,100}) {
-        Resolution custom(selected);
-        for (int i=0; i<10; ++i) custom.update(32,30,1,true,6.5);
-        assert(custom.current == std::min(selected,67));
-        assert(std::abs(custom.scale() * selected - custom.current) < .001);
-        for (int i=0; i<40; ++i) custom.update(6,60,0,true,2.0);
-        assert(custom.current == selected && custom.scale() == 1.f);
+    Cadence c;
+    c.plan(1.0, frame, frame/2);
+    c.begin(1.0);
+    // A six-millisecond stall must not cause a 10.7 ms catch-up gap.
+    assert(c.sample(1.006) == 1.006);
+    assert(std::abs(c.plan(1.006, frame, frame/2) - frame) < 1e-8);
+    assert(!can_shorten(0, frame) && !can_shorten(17.25, frame));
+    assert(!can_shorten(12.5, frame) && can_shorten(12.4, frame));
+    assert(!can_shorten(NAN, frame));
+    static_assert(height(720) == 720 && height(1080) == 1080 && height(62) == 1080);
+    for (int h : {720, 1080}) {
+        assert(width(16.f/9, h) == (h == 720 ? 1280u : 1920u));
+        assert(width(2532.f/1170, h) == (h == 720 ? 1558u : 2337u));
+        assert(width(4.f/3, h) == (h == 720 ? 960u : 1440u));
     }
-    assert(!r.update(NAN,60,1,true) && !r.update(INFINITY,60,1,true));
-    MipBudget m;
-    for (int i=0; i<10; ++i) m.update(false,true,33,27.9,21.8);
-    assert(!m.narrow);
-    for (int i=0; i<10; ++i) m.update(true,true,33,20,7);
-    assert(!m.narrow);  // not limited by the 3D pass
-    m.update(true,true,45,19,14);
-    m.update(true,false,45,19,14);
-    m.update(true,true,45,19,14);
-    assert(!m.narrow);
-    m.update(true,true,45,19,14);
-    assert(m.narrow);
-    for (int i=0; i<3; ++i) m.update(true,true,60,12,8);
-    assert(m.narrow);
-    m.update(true,true,60,12,8);
-    assert(!m.narrow);
-    for (int i=0; i<2; ++i) m.update(true,true,45,19,14);
-    assert(m.narrow);
-    m.update(false,true,60,15,10);
-    assert(!m.narrow);
-    puts("A15 cadence, stall recovery, heat, resolution and texture tests passed");
+    std::vector<uint32_t> front(496 * 384);
+    std::vector<uint32_t> cells(62 * 49 * 4, 0xff1203abu);
+    mark_empty(front.data(), cells.data());
+    assert(cells[0] == 0xff1203ffu && cells[48*62*4] == 0xff1203abu);
+    front[8*496 + 8] = 0xff000000;
+    front.back() = 0x01000000;
+    mark_empty(front.data(), cells.data());
+    for (int y = 0; y < 48; ++y)
+        for (int x = 0; x < 62; ++x) {
+            int t = (y*62+x)*4;
+            bool near = (x <= 1 && y <= 1) || (x == 61 && y == 47);
+            assert(cells[t] == (near ? 0xff120300u : 0xff1203ffu));
+            assert(cells[t+1] == 0xff1203abu && cells[t+2] == 0xff1203abu && cells[t+3] == 0xff1203abu);
+        }
+    puts("A15 cadence, fixed resolution and HUD tests passed");
 }

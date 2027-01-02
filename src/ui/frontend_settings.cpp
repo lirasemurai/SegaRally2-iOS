@@ -1,5 +1,8 @@
 // save/settings.ini <-> FrontendSettings (frontend_settings.h)
 #include "frontend_settings.h"
+#ifdef SR2_A15
+#include "../video/a15_fixed.h"
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -46,6 +49,9 @@ void FrontendSettings::load(const char* path, const char* section) {
         else if (k == "fullscreen") fullscreen = on;
         else if (k == "display_mode") display_mode = v == "fullscreen" ? 2 : v == "borderless" ? 1 : 0, display_mode_saved = true;
         else if (k == "resolution") { if (sscanf(value, "%dx%d", &res_w, &res_h) != 2) res_w = res_h = 0; }
+#ifdef SR2_A15
+        else if (k == "fixed_height") fixed_height = a15::height(atoi(value));
+#endif
         else if (k == "render_scale") render_scale = std::clamp(atoi(value), 50, 200);
         else if (k == "frame_rate") max_fps = v == "half" || v == "60" ? 60 : 0;   // (an earlier test version's)
         else if (k == "vsync") vsync = v == "adaptive" ? 2 : on ? 1 : 0;
@@ -133,6 +139,9 @@ std::string FrontendSettings::text(bool section) const {
     snprintf(buf, sizeof(buf), "display_mode = %s\nresolution = %dx%d\nrender_scale = %d\nvsync = %s\nmax_fps = %s\nbackground_fps = %d\n",
              MODES[std::clamp(display_mode, 0, 2)], res_w, res_h, render_scale, vsync == 2 ? "adaptive" : vsync ? "on" : "off", fps.c_str(), background_fps);
     out += buf;
+#ifdef SR2_A15
+    out += "fixed_height = " + std::to_string(fixed_height) + "\n";
+#endif
     snprintf(buf, sizeof(buf), "sync_to_monitor = %d\n", sync_monitor);
     out += buf;
     snprintf(buf, sizeof(buf), "dlss_model = %s\n", MODELS[std::clamp(dlss_model, 0, 3)]);

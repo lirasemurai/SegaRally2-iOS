@@ -318,28 +318,33 @@ const float ATLAS_SLOT = 80.0;       // (8 + 2 * PAD) * SCALE
 const float ATLAS_PAD = 8.0;         // PAD * SCALE
 const float ATLAS_CELL = 64.0;       // 8 * SCALE
 
-vec4 front_layer(vec2 q);
 
 // Beside the 4:3 picture the foreground's outermost column is repeated; on a
 // screen as wide as a phone's (2.17:1) a picture's edge (a stage's title card)
 // came out as long streaks. It is repeated only where that column is one
 // colour from top to bottom (the fades, plain backdrops), otherwise nothing
 // is drawn there (the backdrop shows). iOS port
-vec4 side_front(vec2 q, bool inside_43) {
-    if (inside_43) return front_layer(q);
+bool side_visible(vec2 q, bool inside_43) {
+    if (inside_43) return true;
     // (whether each edge column is one colour: worked out on the CPU with the
     // layer, pc.sky.x bit 0 the left, bit 1 the right)
     uint plain = uint(pc.sky.x + 0.5);
     bool left = q.x < 0.5;
-    return ((left ? plain & 1u : plain & 2u) != 0u) ? front_layer(q) : vec4(0.0);
+    return (left ? plain & 1u : plain & 2u) != 0u;
 }
 
 vec4 front_layer(vec2 q) {
-    vec4 f = layer(layer2d_front, q, SIZE_2D);
     vec2 pos = q * vec2(SIZE_2D) / 8.0;
     ivec2 cell = clamp(ivec2(pos), ivec2(0), SIZE_2D / 8 - 1);
     ivec2 t = ivec2(cell.x * TEXT_CELL_TEXELS, cell.y);
     vec4 info = texelFetch(text_cells, t, 0);
+#ifdef SR2_A15
+    // Empty foreground with a transparent border. Glyphs and replacement
+    // pictures are independent and still drawn on top.
+    vec4 f = info.b > 0.5 ? vec4(0.0) : layer(layer2d_front, q, SIZE_2D);
+#else
+    vec4 f = layer(layer2d_front, q, SIZE_2D);
+#endif
     if (info.a < 0.5) return f;
     int slot = int(info.r * 255.0 + 0.5) + 256 * int(info.g * 255.0 + 0.5);
     vec2 local = clamp(pos - vec2(cell), 0.0, 1.0);
@@ -531,7 +536,8 @@ void main() {
         // tutorial screens), inside the 4:3 area
         // The entire background contribution is scaled by (1 - s.a).
         if (inside_43 && s.a < 1.0) back = replacement_pictures(back, q * vec2(SIZE_2D), true);
-        vec4 front;
+        vec2 hud_q = q;
+        bool visible = true;
         float shift = pc.hud.x;
         float row = q.y * 384.0;
         // Where the foreground's replacement pictures are looked up (2D pixels):
@@ -555,22 +561,21 @@ void main() {
             float to_right = row < 128.0 ? float(split >> 8 & 0xFFu) * 2.0 : bottom ? to_left : 0.0;
             if (to_right <= 0.0) to_right = 496.0;
             if (to_left <= 0.0 && to_right >= 496.0) {
-                front = side_front(q, inside_43);
+                visible = side_visible(q, inside_43);
             } else if (xl >= 0.0 && xl < to_left) {
-                front = front_layer(vec2(max(xl, 0.5) / 496.0, q.y));
+                hud_q.x = max(xl, 0.5) / 496.0;
                 pic_pos = vec2(xl, row);
             } else if (xr >= to_right && xr < 496.0) {
-                front = front_layer(vec2(min(xr, 495.5) / 496.0, q.y));
+                hud_q.x = min(xr, 495.5) / 496.0;
                 pic_pos = vec2(xr, row);
-            } else if (x >= to_left && x < to_right) {
-                front = front_layer(q);
-            } else {
-                front = vec4(0.0);
+            } else if (!(x >= to_left && x < to_right)) {
+                visible = false;
                 pic_pos = vec2(-1.0);
             }
         } else {
-            front = side_front(q, inside_43);
+            visible = side_visible(q, inside_43);
         }
+        vec4 front = visible ? front_layer(hud_q) : vec4(0.0);
         if (s.a < 1.0) {
             // The original's scroll fog veils the 2D layers behind the 3D image
             vec2 ndc_view = p * 2.0 - 1.0;

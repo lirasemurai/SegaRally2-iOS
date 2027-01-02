@@ -477,7 +477,7 @@ bool VkPresenter::init(const char* title, int width, int height, bool with_ngx, 
     volkLoadDevice(device_);
 #ifdef SR2_A15
     display_timing_ = display_timing_ && vkGetPastPresentationTimingGOOGLE != nullptr;
-    printf("[A15 FX V3] Metal presentation feedback %s\n", display_timing_ ? "enabled" : "unavailable");
+    printf("[A15 FX V4] Metal presentation feedback %s\n", display_timing_ ? "enabled" : "unavailable");
 #endif
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
 

@@ -9,6 +9,9 @@ struct FrontendSettings {
     int display_mode = 0;      // MODE: 0 window, 1 borderless (the desktop's resolution), 2 exclusive full screen
     bool display_mode_saved = false;   // load() found it (else from fullscreen: borderless, as before)
     int res_w = 0, res_h = 0;  // RESOLUTION: the window's inside, or the full-screen mode (0: default window / the desktop's)
+#ifdef SR2_A15
+    int fixed_height = 1080;   // Independent of the legacy percent scale.
+#endif
     int render_scale = 100;    // RENDER SCALE, %: the 3D drawn at this share of the screen's size (--scale; next launch)
     int vsync = 1;             // VSYNC: 1 on (FIFO), 2 adaptive (FIFO_RELAXED), 0 off (MAILBOX, else IMMEDIATE)
     int max_fps = 0;           // MAX FPS: 0 the monitor's refresh rate, -1 UNLIMITED, else pictures a second at most

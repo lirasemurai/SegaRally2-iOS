@@ -316,10 +316,6 @@ vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
     vec2 st = uv * vec2(size);
     vec4 sum;
     float max_aniso = vp.quality.y;
-#ifdef SR2_A15
-    bool narrow = max_aniso < 0.0 && (flags & (ALPHA_TEST | TEX_ALPHA)) == 0u;
-    max_aniso = abs(max_aniso);
-#endif
     // Preserve the original alpha mask of thin wheel effects. Skip the
     // mip chain and the unfiltered recovery path, where zero is valid.
     if ((flags & WHEEL_FX) != 0u) {
@@ -342,12 +338,6 @@ vec4 sample_texture(vec2 duv_dx, vec2 duv_dy) {
         float lod = clamp(0.5 * log2(max(span2, 1.0)), 0.0, float(max_level));
         int l0 = int(lod);
         float weight = lod - float(l0);
-        // Keep a continuous transition at mip boundaries. Away from the
-        // transition, four texels suffice instead of eight.
-        if (narrow) {
-            weight = clamp((weight - 0.375) * 4.0, 0.0, 1.0);
-            if (weight == 1.0) { l0 = min(l0 + 1, max_level); weight = 0.0; }
-        }
         sum = bilinear(base, size, st, l0, fmt);
         if (weight > 0.0 && l0 < max_level)
             sum = mix(sum, bilinear(base, size, st, l0 + 1, fmt), weight);
