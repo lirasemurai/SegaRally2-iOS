@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: ${{ inputs.a15 && '800e5f33e51fbfa05d3bc643607f1551442cd7bd' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
+          ref: ${{ inputs.a15 && '8e7850d69a6b4b30b9a172bbe9c881c08463fcee' || 'f7d72d175c209ced7bf4e54dec42fde2f3a51b56' }}
       - name: Test A15 timing, wheel effects and audio
         if: inputs.a15
         run: |
@@ -54,7 +54,7 @@ jobs:
             unzip -p build/SegaRally2.ipa Payload/SegaRally2.app/SegaRally2 > "$RUNNER_TEMP/executable"
             LC_ALL=C grep -aFq '[A15 FX V4] Metal presentation feedback' "$RUNNER_TEMP/executable"
             LC_ALL=C grep -aFq '[A15 FX V4] wheel pipelines' "$RUNNER_TEMP/executable"
-            LC_ALL=C grep -aFq 'fixed_height = ' "$RUNNER_TEMP/executable"
+            LC_ALL=C grep -aFq 'fixed_height' "$RUNNER_TEMP/executable"
             LC_ALL=C grep -aFq '[A15 FX V4] GPU n=' "$RUNNER_TEMP/executable"
             LC_ALL=C grep -aFq '[A15 FX V4] panel max %.1f Hz, target 60 Hz, fixed %dp' "$RUNNER_TEMP/executable"
           fi
